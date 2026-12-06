@@ -22,7 +22,7 @@ assistant:
     model: ${GEMINI_MODEL:gemini-2.5-flash}
   index:
     path: ${INDEX_PATH:data/index/embeddings.json}
-  store: ${ASSISTANT_STORE:memory}        # memory (index JSON en mémoire, défaut) ou pgvector
+  store: ${ASSISTANT_STORE:pgvector}      # pgvector (défaut, docker compose up -d) ou memory (index JSON, sans Docker)
   pgvector:
     host: ${POSTGRES_HOST:localhost}
     port: ${POSTGRES_PORT:5432}

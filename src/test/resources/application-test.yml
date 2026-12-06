@@ -1,0 +1,5 @@
+# Profil des tests : index JSON en mémoire, aucun service externe (ni Docker, ni Gemini).
+assistant:
+  store: memory
+  llm:
+    provider: mock

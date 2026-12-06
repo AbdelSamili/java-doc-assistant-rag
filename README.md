@@ -17,8 +17,9 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 - Java 21 (compilé avec `--release 21`), Spring Boot 4, Maven
 - LangChain4j pour le RAG
 - Embeddings locaux : all-MiniLM-L6-v2 (ONNX quantifié, 384 dimensions)
-- Index vectoriel : `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/` (défaut), ou
-  PostgreSQL + pgvector via Docker (`assistant.store=pgvector`, voir plus bas)
+- Index vectoriel : PostgreSQL + pgvector via Docker (`assistant.store=pgvector`, **défaut**), chargé
+  depuis l'index `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/` ; l'index JSON en
+  mémoire (`assistant.store=memory`) reste disponible sans Docker et sert aux tests
 - Génération : Google Gemini (ou un mode `mock` hors ligne)
 - Interface : React + Vite (dossier `frontend/`, à venir)
 
@@ -72,7 +73,7 @@ Toute la configuration passe par des variables d'environnement (voir `src/main/r
 | `CHUNK_OVERLAP_RATIO` | Chevauchement entre chunks consécutifs d'une section | `0.0` |
 | `MAX_UNREADABLE_RATIO` | Part de caractères illisibles au-delà de laquelle une page PDF est écartée | `0.10` |
 | `MIN_SECTION_WORDS` | Une section plus courte est fusionnée avec la suivante du même chapitre | `80` |
-| `ASSISTANT_STORE` | Stockage des vecteurs : `memory` (index JSON) ou `pgvector` | `memory` |
+| `ASSISTANT_STORE` | Stockage des vecteurs : `pgvector` (Docker requis) ou `memory` (index JSON, sans Docker) | `pgvector` |
 | `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DB` / `POSTGRES_USER` | Connexion PGVector | `localhost` / `5432` / `javadoc` / `javadoc` |
 | `POSTGRES_PASSWORD` | Mot de passe PGVector, **uniquement dans `.env` ou la session** | vide |
 
@@ -85,14 +86,33 @@ Les listes `assistant.ingestion.excluded-sources` (sources ignorées) et
 
 Le quota gratuit de Gemini est très limité : utilisez `LLM_PROVIDER=mock` pendant le développement.
 
+## Docker : requis pour lancer l'application, pas pour les tests
+
+| Action | Docker |
+|---|---|
+| `mvn spring-boot:run` (application, recherche console, contrôle `store-check`) | **requis** : `docker compose up -d` |
+| `mvn clean verify` (tests) | non : les tests utilisent le profil `test` (stockage en mémoire) ; le test d'intégration PGVector est ignoré sans Docker |
+| ingestion, comparaison de réglages (`experiment`) | ingestion : requis pour copier l'index dans PGVector ; `experiment` : non |
+
+Si la base est injoignable au démarrage, l'application s'arrête aussitôt avec un message court
+(« APPLICATION FAILED TO START ») qui indique de lancer `docker compose up -d` (ou de créer `.env`
+si le mot de passe manque). Pour travailler sans Docker : `set ASSISTANT_STORE=memory`.
+
 ## Commandes (Windows, cmd)
 
 ```bat
-:: compiler et lancer les tests (aucun test n'appelle Gemini)
+:: compiler et lancer les tests (sans Docker, aucun test n'appelle Gemini)
 mvn clean verify
+
+:: démarrer la base (une fois .env créé, voir « Base vectorielle PGVector »)
+docker compose up -d
 
 :: démarrer en mode mock
 set LLM_PROVIDER=mock
+mvn spring-boot:run
+
+:: ou sans Docker, sur l'index JSON en mémoire
+set ASSISTANT_STORE=memory
 mvn spring-boot:run
 
 :: vérifier que l'application répond
@@ -107,7 +127,9 @@ mvn spring-boot:run
 ## Ingestion et indexation
 
 L'ingestion lit le corpus, le nettoie, le découpe et construit l'index vectoriel local.
-Elle se lance seule, avec le profil Spring `ingest` (pas de serveur web) :
+Elle se lance seule, avec le profil Spring `ingest` (pas de serveur web). Avec le stockage par
+défaut, elle copie ensuite l'index dans PGVector : lancez d'abord `docker compose up -d`, ou ajoutez
+`--assistant.store=memory` pour ne construire que l'index JSON.
 
 ```bat
 mvn spring-boot:run -Dspring-boot.run.profiles=ingest
@@ -170,9 +192,10 @@ chunks reste un réglage à comparer lors de l'évaluation du retrieval.
 
 ## Base vectorielle PGVector (étape 2b)
 
-Par défaut, la recherche charge l'index JSON en mémoire (`assistant.store=memory`) : rien à
-installer, et c'est ce qu'utilisent les tests unitaires. PostgreSQL + pgvector est un stockage
-alternatif, rempli **à partir des embeddings déjà calculés** par l'ingestion (aucun recalcul).
+L'application utilise PostgreSQL + pgvector par défaut (`assistant.store=pgvector`). La table est
+remplie **à partir des embeddings déjà calculés** par l'ingestion (aucun recalcul). L'index JSON en
+mémoire (`assistant.store=memory`) reste disponible : c'est lui qu'utilisent les tests (profil `test`,
+`src/test/resources/application-test.yml`) et le profil `experiment`.
 
 ### Lancer la base
 
@@ -195,10 +218,10 @@ Le service attend d'être `healthy` (`pg_isready`). Les données vivent dans le 
 
 ```bat
 :: construit l'index JSON si besoin, puis le copie dans PGVector
-mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector"
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest
 
 :: vider la table et la recharger, même si l'index n'a pas changé
-mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector --assistant.pgvector.reload=true"
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.pgvector.reload=true"
 ```
 
 La table n'est rechargée que si elle ne contient pas déjà cet index (même modèle, même date de
@@ -209,7 +232,10 @@ supprime et recrée la table, insère les 4 279 chunks par lots de 500, puis cr�
 
 ```bat
 :: recherche en console sur PGVector
-mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5 --assistant.store=pgvector"
+mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
+
+:: la même recherche sur l'index JSON en mémoire (mêmes résultats)
+mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5 --assistant.store=memory"
 
 :: cohérence : même top-5 en mémoire et dans PGVector pour 5 questions, puis une recherche plein texte
 mvn spring-boot:run -Dspring-boot.run.profiles=store-check
@@ -272,7 +298,7 @@ PostgreSQL estime alors qu'un parcours complet (≈ 10 ms, résultat exact) coû
 - **Passage à l'échelle** : index HNSW pour un corpus plus gros, là où la recherche en mémoire compare
   la question à tous les vecteurs.
 - **Inspection** : `psql` permet de vérifier le contenu, les métadonnées et les plans de requête.
-- Le stockage en mémoire reste le défaut : tests sans Docker, et référence pour vérifier PGVector.
+- Le stockage en mémoire reste disponible : tests sans Docker, et référence pour vérifier PGVector.
 
 ### Droits d'auteur
 
@@ -284,7 +310,7 @@ dump de la base. Le test d'intégration (Testcontainers) n'utilise que des texte
 ## Tests
 
 ```bat
-:: tests unitaires (stockage en mémoire, sans Docker) + test d'intégration PGVector
+:: tests unitaires (profil test, stockage en mémoire, sans Docker) + test d'intégration PGVector
 mvn clean verify
 ```
 

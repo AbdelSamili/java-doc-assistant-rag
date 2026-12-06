@@ -11,6 +11,9 @@ import org.postgresql.ds.PGSimpleDataSource;
 /** Connexion PostgreSQL et {@link PgVectorEmbeddingStore} branché sur les tables de {@link PgVectorSchema}. */
 public final class PgVectorStoreFactory {
 
+    /** Délai de connexion : une base arrêtée doit être signalée vite, pas après le délai par défaut. */
+    static final int CONNECT_TIMEOUT_SECONDS = 5;
+
     private PgVectorStoreFactory() {
     }
 
@@ -20,8 +23,9 @@ public final class PgVectorStoreFactory {
      */
     public static DataSource dataSource(AssistantProperties.Pgvector settings) {
         if (settings.password() == null || settings.password().isBlank()) {
-            throw new IllegalStateException("Mot de passe PostgreSQL absent : définissez POSTGRES_PASSWORD"
-                    + " (fichier .env copié de .env.example, ou set POSTGRES_PASSWORD=... dans cmd).");
+            throw new PgVectorUnavailableException(PgVectorUnavailableException.Reason.MISSING_PASSWORD,
+                    PgVectorConnectionCheck.target(settings), "définissez POSTGRES_PASSWORD (fichier .env copié"
+                    + " de .env.example, ou set POSTGRES_PASSWORD=... dans cmd)", null);
         }
         var source = new PGSimpleDataSource();
         source.setServerNames(new String[] {settings.host()});
@@ -31,6 +35,8 @@ public final class PgVectorStoreFactory {
         source.setPassword(settings.password());
         source.setApplicationName("java-doc-assistant");
         source.setOptions("-c hnsw.ef_search=" + settings.efSearch());
+        source.setConnectTimeout(CONNECT_TIMEOUT_SECONDS);
+        source.setLoginTimeout(CONNECT_TIMEOUT_SECONDS);
         return source;
     }
 

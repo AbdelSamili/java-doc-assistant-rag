@@ -25,8 +25,9 @@ LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plu
   se charge malgré Smart App Control (vérifié par `OnnxEmbeddingSmokeTest`). Ne **jamais**
   désactiver Smart App Control : en cas de blocage, essayer une version plus ancienne
   d'onnxruntime, sinon proposer les embeddings Gemini avec cache disque et attendre la validation.
-- Stockage : `InMemoryEmbeddingStore<TextSegment>` sérialisé en JSON dans `data/index/embeddings.json`
-  (`assistant.store=memory`, défaut), ou PostgreSQL + pgvector (`assistant.store=pgvector`, étape 2b).
+- Stockage : PostgreSQL + pgvector (`assistant.store=pgvector`, **défaut** : Docker requis pour lancer
+  l'application), chargé depuis `InMemoryEmbeddingStore<TextSegment>` sérialisé en JSON dans
+  `data/index/embeddings.json` ; `assistant.store=memory` (sans Docker) pour les tests et `experiment`.
 
 ## Corpus (`data/raw/`, jamais versionné)
 
@@ -117,7 +118,12 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   (le manifeste est à la nanoseconde : comparer avec `truncatedTo(MICROS)`).
 - `hnsw.ef_search=100` : à 4 279 lignes PostgreSQL préfère un parcours exact (plus rapide) ; à 40 il prend
   l'index. Contrôle 2026-12-06 : 5/5 questions, même top-5 en mémoire et dans PGVector, dans les deux cas.
-- Tests : unitaires sans Docker ; `PgVectorStoreIT` (Testcontainers 2, failsafe) ignoré si Docker est arrêté.
+- Tests : profil `test` (`src/test/resources/application-test.yml` : store memory, LLM mock), à activer avec
+  `@ActiveProfiles("test")` sur tout `@SpringBootTest` ; `mvn clean verify` passe sans Docker.
+  `PgVectorStoreIT` (Testcontainers 2, failsafe) est ignoré si Docker est arrêté.
+- Démarrage en pgvector : `PgVectorStartupCheck` ouvre une connexion (délai 5 s) ; en cas d'échec,
+  `PgVectorUnavailableException` + `PgVectorUnavailableFailureAnalyzer` (déclaré dans `META-INF/spring.factories`)
+  affichent « APPLICATION FAILED TO START » avec l'action (`docker compose up -d`, `.env`, ou `ASSISTANT_STORE=memory`).
 
 ## Conventions
 
@@ -136,16 +142,21 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
 ## Commandes (cmd)
 
 ```bat
+:: tests : sans Docker
 mvn clean verify
-mvn spring-boot:run -Dspring-boot.run.profiles=ingest
-mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
-mvn spring-boot:run -Dspring-boot.run.profiles=experiment
+
+:: application, ingestion, recherche : Docker requis
 copy .env.example .env
 docker compose up -d
-mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector"
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest
+mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
 mvn spring-boot:run -Dspring-boot.run.profiles=store-check
 docker compose exec pgvector psql -U javadoc -d javadoc
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health
+
+:: sans Docker : index JSON en mémoire ; experiment est toujours en mémoire
+set ASSISTANT_STORE=memory
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment
 ```
