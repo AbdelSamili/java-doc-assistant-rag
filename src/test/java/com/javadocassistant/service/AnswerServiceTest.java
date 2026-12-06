@@ -55,6 +55,31 @@ class AnswerServiceTest {
     }
 
     @Test
+    void askWithKSearchesThatManyPassages() {
+        var asked = new ArrayList<Integer>();
+        PassageSearch search = (question, k) -> {
+            asked.add(k);
+            return TestPassages.three().subList(0, Math.min(k, 3));
+        };
+        var service = new AnswerService(search, new ScriptedLlm(VALID), Optional.empty(), 5);
+
+        service.ask("How do I use a builder?");
+        var result = service.ask("How do I use a builder?", 2);
+
+        assertThat(asked).containsExactly(5, 2);
+        assertThat(result.passages()).hasSize(2);
+    }
+
+    @Test
+    void askRejectsAnInvalidK() {
+        var service = new AnswerService(searchReturning(TestPassages.three()), new ScriptedLlm(VALID),
+                Optional.empty(), 5);
+
+        assertThatThrownBy(() -> service.ask("How do I use a builder?", 0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void validAnswerKeepsOnlyCitedSources() {
         var llm = new ScriptedLlm(VALID);
         var service = new AnswerService(searchReturning(TestPassages.three()), llm, Optional.empty(), 5);

@@ -57,12 +57,20 @@ public final class AnswerService {
     }
 
     public AssistantAnswer ask(String question) {
+        return ask(question, passageCount);
+    }
+
+    /** @param k nombre de passages demandés à la recherche et numérotés dans le prompt */
+    public AssistantAnswer ask(String question, int k) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("question vide");
         }
+        if (k <= 0) {
+            throw new IllegalArgumentException("k doit être > 0 : " + k);
+        }
         var cleanQuestion = question.strip();
         long start = System.nanoTime();
-        List<SearchResult> results = search.search(cleanQuestion, passageCount);
+        List<SearchResult> results = search.search(cleanQuestion, k);
         long searchMillis = (System.nanoTime() - start) / 1_000_000;
         if (results.isEmpty()) {
             log.info("Question refusée par la recherche, LLM non appelé");

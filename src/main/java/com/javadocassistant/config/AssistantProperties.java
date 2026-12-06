@@ -34,10 +34,33 @@ public record AssistantProperties(
         @NotNull Evaluation evaluation,
         List<Experiment> experiments,
         @NotNull @Valid Reranker reranker,
-        @NotNull @Valid Generation generation) {
+        @NotNull @Valid Generation generation,
+        @Valid Api api) {
 
     public AssistantProperties {
         experiments = experiments == null ? List.of() : List.copyOf(experiments);
+        api = api == null ? Api.DEFAULT : api;
+    }
+
+    /**
+     * API REST.
+     *
+     * @param corsAllowedOrigins origines autorisées (interface React en développement : http://localhost:5173)
+     * @param rateLimit          limite de requêtes de {@code POST /api/v1/ask} par adresse IP
+     */
+    public record Api(@NotNull List<String> corsAllowedOrigins, @NotNull @Valid RateLimit rateLimit) {
+
+        public static final Api DEFAULT = new Api(List.of("http://localhost:5173"),
+                new RateLimit(true, 10, Duration.ofMinutes(1)));
+
+        public Api {
+            corsAllowedOrigins = corsAllowedOrigins == null ? List.of() : List.copyOf(corsAllowedOrigins);
+            rateLimit = rateLimit == null ? DEFAULT.rateLimit() : rateLimit;
+        }
+    }
+
+    /** Au plus {@code maxRequests} requêtes par adresse IP sur une fenêtre glissante de {@code window}. */
+    public record RateLimit(boolean enabled, @Positive int maxRequests, @NotNull Duration window) {
     }
 
     public record Llm(@NotNull LlmProvider provider) {

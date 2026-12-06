@@ -37,6 +37,13 @@ assistant:
     cache:                                # réponses Gemini valides, clé = question normalisée + passages + modèle
       enabled: ${GENERATION_CACHE:true}
       dir: ${GENERATION_CACHE_DIR:data/cache/answers}
+  api:
+    cors-allowed-origins:                 # interface React (Vite) en développement
+      - ${API_CORS_ORIGIN:http://localhost:5173}
+    rate-limit:                           # POST /api/v1/ask : ménage le quota gratuit du LLM
+      enabled: ${API_RATE_LIMIT_ENABLED:true}
+      max-requests: ${API_RATE_LIMIT:10}   # par adresse IP et par fenêtre
+      window: ${API_RATE_LIMIT_WINDOW:1m}
   index:
     path: ${INDEX_PATH:data/index/embeddings.json}
   store: ${ASSISTANT_STORE:pgvector}      # pgvector (défaut, docker compose up -d) ou memory (index JSON, sans Docker)
