@@ -1,0 +1,5 @@
+# Profil de contrôle : même top-5 en mémoire et dans PGVector, puis recherche plein texte (pas de serveur web).
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off

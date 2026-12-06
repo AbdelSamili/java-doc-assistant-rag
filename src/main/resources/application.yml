@@ -1,6 +1,9 @@
 spring:
   application:
     name: java-doc-assistant
+  config:
+    # Le même .env (non versionné) sert à docker compose et à l'application : POSTGRES_*.
+    import: optional:file:.env[.properties]
 
 server:
   port: ${SERVER_PORT:8080}
@@ -19,6 +22,17 @@ assistant:
     model: ${GEMINI_MODEL:gemini-2.5-flash}
   index:
     path: ${INDEX_PATH:data/index/embeddings.json}
+  store: ${ASSISTANT_STORE:memory}        # memory (index JSON en mémoire, défaut) ou pgvector
+  pgvector:
+    host: ${POSTGRES_HOST:localhost}
+    port: ${POSTGRES_PORT:5432}
+    database: ${POSTGRES_DB:javadoc}
+    user: ${POSTGRES_USER:javadoc}
+    password: ${POSTGRES_PASSWORD:}       # jamais dans le code ni dans git (.env)
+    table: java_chunks
+    ef-search: 100                        # candidats explorés par HNSW (plus haut = plus exact, index plus coûteux)
+    reload: false                         # true : vider la table et la recharger depuis l'index JSON
+    batch-size: 500
   corpus:
     path: ${CORPUS_PATH:data/raw}
   embedding:

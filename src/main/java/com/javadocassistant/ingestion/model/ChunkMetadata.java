@@ -37,6 +37,11 @@ public record ChunkMetadata(
     public static final String HAS_CODE = "has_code";
     public static final String CHUNK_INDEX = "chunk_index";
     public static final String WORD_COUNT = "word_count";
+    /**
+     * Identifiant du chunk ({@code sourceId#chunkIndex}) pour les stockages dont les ids doivent être des UUID
+     * (PGVector) ; absent de l'index JSON, où il sert directement d'id.
+     */
+    public static final String CHUNK_ID = "chunk_id";
 
     public ChunkMetadata {
         Objects.requireNonNull(sourceType, "sourceType");

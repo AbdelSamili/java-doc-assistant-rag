@@ -5,6 +5,7 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.util.List;
@@ -21,6 +22,8 @@ public record AssistantProperties(
         @NotNull Llm llm,
         @NotNull Gemini gemini,
         @NotNull Index index,
+        @NotNull StoreKind store,
+        @NotNull Pgvector pgvector,
         @NotNull Corpus corpus,
         @NotNull Ingestion ingestion,
         @NotNull Embedding embedding,
@@ -51,6 +54,35 @@ public record AssistantProperties(
     }
 
     public record Corpus(@NotBlank String path) {
+    }
+
+    /**
+     * Connexion et réglages PGVector ({@code assistant.store=pgvector}). Le mot de passe vient de
+     * {@code POSTGRES_PASSWORD} (variable d'environnement ou fichier .env non versionné).
+     *
+     * @param table     table des chunks ; une table {@code <table>_info} décrit l'index chargé
+     * @param efSearch  candidats explorés par l'index HNSW à chaque recherche ({@code hnsw.ef_search})
+     * @param reload    vider la table et la recharger depuis l'index JSON, même s'il n'a pas changé
+     * @param batchSize lignes insérées par lot
+     */
+    public record Pgvector(
+            @NotBlank String host,
+            @Positive int port,
+            @NotBlank String database,
+            @NotBlank String user,
+            String password,
+            @NotBlank @Pattern(regexp = "[a-z_][a-z0-9_]*",
+                    message = "nom de table : minuscules, chiffres et _") String table,
+            @Positive int efSearch,
+            boolean reload,
+            @Positive int batchSize) {
+
+        @Override
+        public String toString() {
+            return "Pgvector[" + user + "@" + host + ":" + port + "/" + database + ", table=" + table
+                    + ", password=" + (password == null || password.isBlank() ? "<absent>" : "<masqué>")
+                    + ", efSearch=" + efSearch + ", reload=" + reload + ", batchSize=" + batchSize + "]";
+        }
     }
 
     /**

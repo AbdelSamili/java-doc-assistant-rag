@@ -25,7 +25,8 @@ LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plu
   se charge malgré Smart App Control (vérifié par `OnnxEmbeddingSmokeTest`). Ne **jamais**
   désactiver Smart App Control : en cas de blocage, essayer une version plus ancienne
   d'onnxruntime, sinon proposer les embeddings Gemini avec cache disque et attendre la validation.
-- Stockage : `InMemoryEmbeddingStore<TextSegment>` sérialisé en JSON dans `data/index/embeddings.json`.
+- Stockage : `InMemoryEmbeddingStore<TextSegment>` sérialisé en JSON dans `data/index/embeddings.json`
+  (`assistant.store=memory`, défaut), ou PostgreSQL + pgvector (`assistant.store=pgvector`, étape 2b).
 
 ## Corpus (`data/raw/`, jamais versionné)
 
@@ -45,7 +46,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 
 0. Socle : outils, inventaire du corpus, squelette Maven, git (**fait**)
 1. Ingestion : PDF (PDFBox, chapitres via les signets, numéro de page), HTML (sections du style guide), Markdown dev.java (URL) ; détecter le texte illisible (**fait**, option A : pages illisibles écartées, pas d'OCR)
-2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait** ; le chargement côté retrieval reste à faire à l'étape 3)
+2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait**)
+   2b. Base vectorielle PGVector (Docker), chargée depuis l'index JSON, colonne tsvector + GIN (**fait**)
 3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**3a fait** : recherche,
    jeu d'évaluation, comparaison de 4 réglages, voir `docs/RESULTS.md`)
 4. Génération : prompt en 5 sections, client Gemini et client mock
@@ -100,6 +102,23 @@ encore 256 tokens. Head First Design Patterns : mise en page riche, le code des 
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
 à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
 
+## PGVector (étape 2b)
+
+- `docker-compose.yml` (`pgvector/pgvector:pg17`, volume nommé `pgvector-data`), `.env` (non versionné,
+  copié de `.env.example`) lu par compose **et** par Spring (`spring.config.import: optional:file:.env[.properties]`).
+- `store/` : `PgVectorSchema` (table `java_chunks` créée par nous : une colonne par métadonnée, `chunk_id`,
+  index HNSW cosinus, `text_tsv` généré `to_tsvector('english')` + GIN ; table `java_chunks_info`),
+  `PgVectorStoreFactory` (`PgVectorEmbeddingStore` en `COLUMN_PER_KEY`, `createTable(false)`),
+  `PgVectorIndexLoader` (recharge si `reload`, table vide ou manifeste différent ; drop, insertion, index),
+  `InMemoryEntries`, `PgVectorRow` (UUID v3 dérivé de `sourceId#n`, id lisible dans `chunk_id`),
+  `FullTextSearch`, `StoreCheckRunner` (profil `store-check`).
+- `VectorSearchService` renvoie `chunk_id` comme id s'il existe : mêmes ids dans les deux stockages.
+- `has_code` reste du texte : `Metadata` LangChain4j refuse les booléens. Dates de `_info` à la microseconde
+  (le manifeste est à la nanoseconde : comparer avec `truncatedTo(MICROS)`).
+- `hnsw.ef_search=100` : à 4 279 lignes PostgreSQL préfère un parcours exact (plus rapide) ; à 40 il prend
+  l'index. Contrôle 2026-12-06 : 5/5 questions, même top-5 en mémoire et dans PGVector, dans les deux cas.
+- Tests : unitaires sans Docker ; `PgVectorStoreIT` (Testcontainers 2, failsafe) ignoré si Docker est arrêté.
+
 ## Conventions
 
 - **Commits** : aucune mention de Claude, ni ligne `Co-Authored-By`, ni ligne `Claude-Session`,
@@ -121,6 +140,11 @@ mvn clean verify
 mvn spring-boot:run -Dspring-boot.run.profiles=ingest
 mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment
+copy .env.example .env
+docker compose up -d
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector"
+mvn spring-boot:run -Dspring-boot.run.profiles=store-check
+docker compose exec pgvector psql -U javadoc -d javadoc
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health

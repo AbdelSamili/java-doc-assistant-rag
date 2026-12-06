@@ -16,6 +16,7 @@ data/index/*.json
 .env
 *.env
 .env.*
+!.env.example
 
 # IDE / OS
 .idea/

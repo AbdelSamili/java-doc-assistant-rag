@@ -1,6 +1,7 @@
 package com.javadocassistant.retrieval;
 
 import com.javadocassistant.config.EmbeddingModelKind;
+import com.javadocassistant.ingestion.model.ChunkMetadata;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.store.embedding.CosineSimilarity;
@@ -59,10 +60,13 @@ public final class VectorSearchService {
     }
 
     private static SearchResult toResult(EmbeddingMatch<TextSegment> match) {
-        // InMemoryEmbeddingStore renvoie (cos + 1) / 2 : on revient à la similarité cosinus.
+        // Les deux stockages renvoient (cos + 1) / 2 : on revient à la similarité cosinus.
         double cosine = CosineSimilarity.fromRelevanceScore(match.score());
         var segment = match.embedded();
-        return new SearchResult(match.embeddingId(), cosine, segment.text(), SourceReference.from(segment.metadata()));
+        // PGVector impose des UUID : l'id lisible du chunk est alors dans la métadonnée chunk_id.
+        var chunkId = segment.metadata().getString(ChunkMetadata.CHUNK_ID);
+        var id = chunkId != null ? chunkId : match.embeddingId();
+        return new SearchResult(id, cosine, segment.text(), SourceReference.from(segment.metadata()));
     }
 
     private EmbeddingStore<TextSegment> store() {

@@ -72,6 +72,19 @@ class VectorSearchServiceTest {
         assertThatThrownBy(() -> service.search("x", 0)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void prefersTheChunkIdMetadataOverAStoreUuid() {
+        var uuidStore = new InMemoryEmbeddingStore<TextSegment>();
+        var metadata = book("Item 1: Build widgets", "10", "12").toLangChainMetadata()
+                .put(ChunkMetadata.CHUNK_ID, "widgets.pdf#0");
+        uuidStore.add("6f1c2a52-8d1e-3c39-9a47-1f0e2b7c5d10", Embedding.from(new float[] {1, 0, 0}),
+                TextSegment.from("text", metadata));
+        var uuidService = new VectorSearchService(() -> uuidStore, new AxisEmbeddingModel(),
+                EmbeddingModelKind.ALL_MINILM_L6_V2, 0.0);
+
+        assertThat(uuidService.search("x", 1)).extracting(SearchResult::id).containsExactly("widgets.pdf#0");
+    }
+
     private void add(String id, float[] vector, ChunkMetadata metadata) {
         store.add(id, Embedding.from(vector), TextSegment.from("text of " + id, metadata.toLangChainMetadata()));
     }

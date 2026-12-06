@@ -9,15 +9,16 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 4. erreurs à éviter et cas où il ne faut pas l'utiliser ;
 5. sources citées (livre + chapitre + page, ou URL).
 
-> État actuel : **ingestion et indexation faites** (étape 2). La recherche et la génération
-> restent à coder.
+> État actuel : **ingestion, indexation (index JSON ou PGVector) et recherche vectorielle faites**
+> (étapes 2, 2b, 3a). La recherche hybride et la génération restent à coder.
 
 ## Stack
 
 - Java 21 (compilé avec `--release 21`), Spring Boot 4, Maven
 - LangChain4j pour le RAG
 - Embeddings locaux : all-MiniLM-L6-v2 (ONNX quantifié, 384 dimensions)
-- Index vectoriel : `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/`
+- Index vectoriel : `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/` (défaut), ou
+  PostgreSQL + pgvector via Docker (`assistant.store=pgvector`, voir plus bas)
 - Génération : Google Gemini (ou un mode `mock` hors ligne)
 - Interface : React + Vite (dossier `frontend/`, à venir)
 
@@ -67,10 +68,16 @@ Toute la configuration passe par des variables d'environnement (voir `src/main/r
 | `GEMINI_MODEL` | Modèle Gemini utilisé | `gemini-2.5-flash` |
 | `INDEX_PATH` | Fichier de l'index vectoriel | `data/index/embeddings.json` |
 | `CORPUS_PATH` | Dossier du corpus | `data/raw` |
-| `CHUNK_MIN_WORDS` / `CHUNK_MAX_WORDS` | Taille visée des chunks (mots) | `300` / `500` |
-| `CHUNK_OVERLAP_RATIO` | Chevauchement entre chunks consécutifs d'une section | `0.15` |
+| `CHUNK_MIN_WORDS` / `CHUNK_MAX_WORDS` | Taille visée des chunks (mots) | `120` / `190` |
+| `CHUNK_OVERLAP_RATIO` | Chevauchement entre chunks consécutifs d'une section | `0.0` |
 | `MAX_UNREADABLE_RATIO` | Part de caractères illisibles au-delà de laquelle une page PDF est écartée | `0.10` |
 | `MIN_SECTION_WORDS` | Une section plus courte est fusionnée avec la suivante du même chapitre | `80` |
+| `ASSISTANT_STORE` | Stockage des vecteurs : `memory` (index JSON) ou `pgvector` | `memory` |
+| `POSTGRES_HOST` / `POSTGRES_PORT` / `POSTGRES_DB` / `POSTGRES_USER` | Connexion PGVector | `localhost` / `5432` / `javadoc` / `javadoc` |
+| `POSTGRES_PASSWORD` | Mot de passe PGVector, **uniquement dans `.env` ou la session** | vide |
+
+Le fichier `.env` (copié de `.env.example`, jamais versionné) est lu à la fois par `docker compose`
+et par l'application (`spring.config.import`).
 
 Les listes `assistant.ingestion.excluded-sources` (sources ignorées) et
 `assistant.ingestion.ignored-sections` (titres sans intérêt pour répondre) se règlent dans
@@ -161,6 +168,129 @@ Limite connue : all-MiniLM-L6-v2 a été entraîné sur des textes courts (256 t
 500 mots en fait environ 650. LangChain4j découpe et moyenne les textes longs, mais la taille des
 chunks reste un réglage à comparer lors de l'évaluation du retrieval.
 
+## Base vectorielle PGVector (étape 2b)
+
+Par défaut, la recherche charge l'index JSON en mémoire (`assistant.store=memory`) : rien à
+installer, et c'est ce qu'utilisent les tests unitaires. PostgreSQL + pgvector est un stockage
+alternatif, rempli **à partir des embeddings déjà calculés** par l'ingestion (aucun recalcul).
+
+### Lancer la base
+
+Prérequis : Docker Desktop lancé.
+
+```bat
+:: une seule fois : créer .env puis y choisir un mot de passe
+copy .env.example .env
+notepad .env
+
+:: démarrer PostgreSQL + pgvector (image officielle pgvector/pgvector:pg17, port 5432)
+docker compose up -d
+docker compose ps
+```
+
+Le service attend d'être `healthy` (`pg_isready`). Les données vivent dans le volume Docker nommé
+`pgvector-data`. Arrêt : `docker compose stop` ; tout effacer, données comprises : `docker compose down -v`.
+
+### Charger l'index
+
+```bat
+:: construit l'index JSON si besoin, puis le copie dans PGVector
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector"
+
+:: vider la table et la recharger, même si l'index n'a pas changé
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest "-Dspring-boot.run.arguments=--assistant.store=pgvector --assistant.pgvector.reload=true"
+```
+
+La table n'est rechargée que si elle ne contient pas déjà cet index (même modèle, même date de
+construction du manifeste, même nombre de chunks, décrits dans `java_chunks_info`). Un rechargement
+supprime et recrée la table, insère les 4 279 chunks par lots de 500, puis crée les index (≈ 5 s).
+
+### Rechercher et vérifier
+
+```bat
+:: recherche en console sur PGVector
+mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5 --assistant.store=pgvector"
+
+:: cohérence : même top-5 en mémoire et dans PGVector pour 5 questions, puis une recherche plein texte
+mvn spring-boot:run -Dspring-boot.run.profiles=store-check
+```
+
+Résultat du 2026-12-06 : 5/5 questions avec les mêmes 5 chunks dans le même ordre et les mêmes scores
+(à 10⁻⁴ près), y compris en forçant le passage par l'index HNSW (`--assistant.pgvector.ef-search=40`).
+La recherche plein texte « immutable builder » renvoie l'Item 2 d'*Effective Java* en premier.
+
+### Voir la table avec psql
+
+```bat
+docker compose exec pgvector psql -U javadoc -d javadoc
+```
+
+```sql
+\d java_chunks                                    -- colonnes et index (HNSW, GIN)
+SELECT * FROM java_chunks_info;                    -- index chargé : modèle, nombre de chunks, dates
+SELECT source_type, title, count(*) FROM java_chunks GROUP BY 1, 2 ORDER BY 3 DESC;
+SELECT chunk_id, title, section, page_start, page_end, url, has_code
+  FROM java_chunks WHERE source_type = 'style-guide' LIMIT 5;
+-- recherche plein texte (racinisation anglaise : « builders » trouve « builder »)
+SELECT chunk_id, section, ts_rank(text_tsv, q) AS rank
+  FROM java_chunks, plainto_tsquery('english', 'immutable builder') q
+ WHERE text_tsv @@ q ORDER BY rank DESC LIMIT 5;
+```
+
+(Remplacez `javadoc` par les valeurs de `POSTGRES_USER` / `POSTGRES_DB` si vous les avez changées.)
+
+### Schéma
+
+| Colonne | Contenu |
+|---|---|
+| `embedding_id` | UUID dérivé de l'id du chunk (`PgVectorEmbeddingStore` impose des UUID) |
+| `embedding` | `vector(384)`, index **HNSW** `vector_cosine_ops` (similarité cosinus) |
+| `text` | texte du chunk |
+| `chunk_id` | id lisible `source#n`, le même que dans l'index JSON (permet de comparer les deux stockages) |
+| `source_type`, `source_id`, `title`, `chapter`, `section` | source du chunk (livre, style guide, dev.java) |
+| `page_start`, `page_end` | pages imprimées (texte : numéros romains possibles) ; `pdf_page_start`/`pdf_page_end` |
+| `url` | URL de la documentation (null pour un livre) |
+| `has_code` | `'true'` / `'false'` (texte, comme dans l'index : les métadonnées LangChain4j n'ont pas de booléen) |
+| `chunk_index`, `word_count` | position dans la source, taille |
+| `text_tsv` | `tsvector` généré (`to_tsvector('english', text)`), index **GIN** : prépare la recherche hybride |
+
+Le stockage utilise `PgVectorEmbeddingStore` de LangChain4j, une colonne par métadonnée
+(`COLUMN_PER_KEY`). La table est créée par l'application plutôt que par LangChain4j, qui ne sait
+créer qu'un index IVFFlat et pas de colonne `tsvector`.
+
+Remarque sur HNSW : `hnsw.ef_search` vaut 100 (`assistant.pgvector.ef-search`). Avec 4 279 lignes,
+PostgreSQL estime alors qu'un parcours complet (≈ 10 ms, résultat exact) coûte moins cher que l'index
+(≈ 25 ms) et le choisit. L'index sert dès que la table grossit ou que `ef_search` baisse.
+
+### Pourquoi PGVector
+
+- **Recherche hybride** : vecteurs et texte intégral dans la même table ; l'étape 3 pourra combiner
+  similarité cosinus et `ts_rank` en une seule requête SQL, sans second moteur.
+- **Filtres SQL** sur les métadonnées (type de source, livre, présence de code) avec des index classiques.
+- **Persistance et démarrage** : plus besoin de charger le JSON de l'index (≈ 26 Mo) en mémoire
+  à chaque lancement ; la base peut être partagée par l'API et les outils d'évaluation.
+- **Passage à l'échelle** : index HNSW pour un corpus plus gros, là où la recherche en mémoire compare
+  la question à tous les vecteurs.
+- **Inspection** : `psql` permet de vérifier le contenu, les métadonnées et les plans de requête.
+- Le stockage en mémoire reste le défaut : tests sans Docker, et référence pour vérifier PGVector.
+
+### Droits d'auteur
+
+La base contient le texte des chunks, donc des extraits des livres. Elle reste **locale** : volume
+Docker nommé, aucun dossier du projet monté, aucune image construite (`.dockerignore` exclut `data/`
+par précaution), aucune donnée de la base versionnée. Ne publiez pas le volume et ne partagez pas de
+dump de la base. Le test d'intégration (Testcontainers) n'utilise que des textes factices.
+
+## Tests
+
+```bat
+:: tests unitaires (stockage en mémoire, sans Docker) + test d'intégration PGVector
+mvn clean verify
+```
+
+`PgVectorStoreIT` démarre un conteneur `pgvector/pgvector:pg17` avec Testcontainers ; il est
+**ignoré** (pas en échec) si Docker n'est pas lancé. Aucun test n'appelle Gemini.
+
 ## Structure
 
 ```
@@ -170,11 +300,14 @@ src/main/java/com/javadocassistant/
     chunking/              découpage structuré (taille, chevauchement, code entier)
     index/                 embeddings par lots, manifeste, chunks.jsonl
     report/                résumé par source
-  retrieval/   embeddings, index vectoriel, recherche
+  retrieval/   recherche vectorielle, chargement de l'index, citations
+  store/       PGVector : schéma, chargement depuis l'index JSON, plein texte, contrôle de cohérence
+  evaluation/  jeu de questions, métriques de retrieval, comparaison de réglages
   generation/  prompt en 5 sections, client LLM (gemini | mock)
   service/     orchestration question → réponse
   api/         API REST
   config/      propriétés et beans
 frontend/      interface React + Vite (à venir)
 data/          corpus et index (non versionné)
+docker-compose.yml   PostgreSQL + pgvector (volume local)
 ```

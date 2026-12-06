@@ -1,0 +1,5 @@
+# Garde-fou : le corpus et l'index (livres sous droit d'auteur) ne doivent jamais entrer dans une image.
+data/
+.env
+target/
+node_modules/
