@@ -54,7 +54,7 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
    pool HikariCP, reranker cross-encoder, réglage E bge-small, seuil de refus, synthèse dans `docs/RESULTS.md`)
 4. Génération : prompt en 5 sections, clients Gemini, Groq et mock, profil console `ask` (**fait** ; test réel
    Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
-5. API REST (`api/`) + service d'orchestration (**code et tests faits** ; lancement réel, Swagger UI, exemples curl et README restent à faire)
+5. API REST (`api/`) + service d'orchestration (**fait**, vérifié en réel avec pgvector + mock)
 6. Frontend React + Vite dans `frontend/`
 7. Évaluation : jeu de questions, qualité des sources citées
 
@@ -267,5 +267,5 @@ mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arg
 - Erreurs ProblemDetail (`ApiExceptionHandler`) : 400, 429 (quota LLM ou limite IP, types distincts), 502, 503, 504 ; messages fixes, jamais `getMessage()`.
 - Droits d'auteur : livre = extrait <= 250 car., dev.java et style guide = URL seule.
 - Limite `/ask` par IP : `assistant.api.rate-limit` (défaut 10/min, `API_RATE_LIMIT`) ; CORS `API_CORS_ORIGIN` (défaut http://localhost:5173) ; beans web `@ConditionalOnWebApplication` (profils console intacts).
-- springdoc 3.2.1 : Swagger UI `/swagger-ui.html`, `/v3/api-docs` (testé en MockMvc, pas encore dans un vrai navigateur).
+- springdoc 3.2.1 : Swagger UI `/swagger-ui.html`, `/v3/api-docs` (200 vérifié avec curl).
 - Tests de tranche `@WebMvcTest` : importer `ApiTestConfig` ; désactiver la limite si plus de 10 requêtes.

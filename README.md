@@ -10,7 +10,7 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 5. sources citées (livre + chapitre + page, ou URL).
 
 > État actuel : **ingestion, indexation (index JSON ou PGVector), recherche (étapes 2 à 3b) et
-> génération en console (étape 4 : Gemini, Groq ou mock) faites**. L'API REST et l'interface restent à coder.
+> génération en console (étape 4 : Gemini, Groq ou mock) et API REST (étape 5) faites**. L'interface reste à coder.
 
 ## Stack
 
@@ -353,6 +353,31 @@ La base contient le texte des chunks, donc des extraits des livres. Elle reste *
 Docker nommé, aucun dossier du projet monté, aucune image construite (`.dockerignore` exclut `data/`
 par précaution), aucune donnée de la base versionnée. Ne publiez pas le volume et ne partagez pas de
 dump de la base. Le test d'intégration (Testcontainers) n'utilise que des textes factices.
+
+## API REST (étape 5)
+
+```bat
+set LLM_PROVIDER=mock
+docker compose up -d
+mvn spring-boot:run
+```
+
+Swagger UI : http://localhost:8080/swagger-ui.html (JSON : `/v3/api-docs`). Exemples (cmd) :
+
+```bat
+curl http://localhost:8080/api/v1/health
+curl http://localhost:8080/api/v1/sources
+curl "http://localhost:8080/api/v1/search?q=builder%20pattern&k=3"
+curl -X POST http://localhost:8080/api/v1/ask -H "Content-Type: application/json" -d "{\"question\":\"How do I use a builder?\",\"k\":3}"
+```
+
+- `POST /ask` : `question` de 3 à 500 caractères, `k` de 1 à 10. Statut `ANSWERED`, `PARTIAL` ou `REFUSED`
+  (un refus est une réponse 200, sans appel au LLM), les parties de la réponse, les sources citées, les temps et les tokens.
+- Erreurs au format ProblemDetail : 400 (validation), 429 (quota du LLM ou limite par IP, `Retry-After`),
+  502 (erreur du LLM), 503 (base vectorielle ou index indisponible), 504 (délai dépassé).
+- Droits d'auteur : un livre n'est jamais renvoyé en entier (extrait de 250 caractères au plus) ; dev.java et le style guide : URL.
+- Variables : `API_RATE_LIMIT` (10 par fenêtre et par IP), `API_RATE_LIMIT_WINDOW` (1m), `API_RATE_LIMIT_ENABLED`,
+  `API_CORS_ORIGIN` (http://localhost:5173).
 
 ## Tests
 
