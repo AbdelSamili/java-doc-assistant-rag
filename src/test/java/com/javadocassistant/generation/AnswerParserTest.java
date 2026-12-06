@@ -20,7 +20,7 @@ class AnswerParserTest {
     void acceptsAMarkdownFenceAndALowercaseStatus() {
         var text = """
                 ```json
-                {"status": "partial", "explanation": "e [1]", "principle": "", "codeExample": "",
+                {"status": "partial", "explanation": "e [1]", "bestPractice": "", "codeExample": "",
                  "pitfalls": [], "caveats": ["not covered"], "citations": [1]}
                 ```""";
 
@@ -46,16 +46,16 @@ class AnswerParserTest {
     void rejectsMissingFields() {
         assertThatThrownBy(() -> parser.parse("{\"status\": \"ANSWERED\", \"explanation\": \"e\"}"))
                 .isInstanceOf(InvalidAnswerException.class)
-                .hasMessageContaining("principle").hasMessageContaining("citations");
+                .hasMessageContaining("bestPractice").hasMessageContaining("citations");
     }
 
     @Test
     void rejectsUnknownStatusAndWrongTypes() {
         var unknown = """
-                {"status": "MAYBE", "explanation": "", "principle": "", "codeExample": "",
+                {"status": "MAYBE", "explanation": "", "bestPractice": "", "codeExample": "",
                  "pitfalls": [], "caveats": [], "citations": []}""";
         var wrongType = """
-                {"status": "ANSWERED", "explanation": "", "principle": "", "codeExample": "",
+                {"status": "ANSWERED", "explanation": "", "bestPractice": "", "codeExample": "",
                  "pitfalls": "one", "caveats": [], "citations": ["1"]}""";
 
         assertThatThrownBy(() -> parser.parse(unknown)).hasMessageContaining("status inconnu");

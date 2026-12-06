@@ -70,7 +70,15 @@ correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-
   (lignes répétées en haut/bas de page, numéros seuls, lignes courtes portant le numéro imprimé),
   `PageNumberResolver` (étiquettes PDF, sinon décalage déduit des en-têtes : Clean Code n'a pas
   d'étiquettes), `OutlineResolver` (chapitre = signet de niveau 0, section = signet le plus profond,
-  coupure à la ligne du titre si retrouvée), `HyphenationJoiner`, `PdfBookReader`.
+  coupure à la ligne du titre si retrouvée, à 10 % de différences près : fautes de frappe des signets,
+  ligature « fi » perdue), `HyphenationJoiner`, `PdfBookReader`.
+- Titre de signet introuvable sur sa page nettoyée (`PdfBookReader`, pipeline v5) : s'il est dans les 4 premières
+  lignes de la page brute (retiré avec l'en-tête répété : « Try This 5-1 », « Tools for your Design Toolbox »),
+  la section commence en haut de page ; sinon le reste de la page porte les deux titres « ancienne / nouvelle »
+  (7 cas : F.I.R.S.T., Java Breakers, @see...), les pages suivantes le nouveau seul ; un chapitre prend la page.
+- Limite connue : les encadrés « Ask the Expert » (Java: A Beginner's Guide) et Q/R de Head First Design Patterns
+  sont extraits au fil de la page (136 chunks contiennent un Q:/A:, dont 13 au milieu d'une phrase) : le chunk
+  `java-beginners-guide.pdf` p. 216-217 « Varargs » contient la Q/R sur les classes imbriquées statiques.
 - `ingestion/markdown/DevJavaMarkdownReader`, `ingestion/html/StyleGuideHtmlReader`
   (ancre historique `s3.3.1-…` préférée à l'id du titre).
 - `ingestion/chunking/SectionPreparer` : écarte les sections de `ignored-sections` (chapitre, section
@@ -86,7 +94,7 @@ correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-
 - Métadonnées : `source_type`, `source_id`, `title`, `chapter`, `section`, `page_start`/`page_end`
   (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code` (texte "true"/"false"), `chunk_index`, `word_count`.
 
-Résultat du 2026-12-06, pipeline v3, réglage par défaut : 4 279 chunks, ≈ 65 s, médiane 162 mots,
+Pipeline v5 (2026-12-06) : 4 318 chunks, ≈ 44 s. Résultat antérieur, pipeline v3 : 4 279 chunks, ≈ 65 s, médiane 162 mots,
 max 190 (le listing SerialDate de Clean Code n'est plus un chunk géant) ; 43 % des chunks dépassent
 encore 256 tokens. Head First Design Patterns : mise en page riche, le code des encadrés étroits sort haché.
 
@@ -161,12 +169,19 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   `AnswerCache` → `LlmClient` → `AnswerParser` (JSON invalide : 1 nouvelle tentative puis `GenerationException`)
   → `CitationValidator` ([n] hors 1..n retirés et comptés ; `args[0]`, `get()[1]` et le code ne sont pas touchés).
   `status=REFUSED` du modèle : renvoyé, jamais mis en cache.
-- `generation/` : `StructuredAnswer` (status, explanation, principle, codeExample, pitfalls, caveats, citations),
+- `generation/` : `StructuredAnswer` (status, explanation, bestPractice, codeExample, pitfalls, caveats, citations),
   `AnswerSchema` (tous les champs obligatoires), `ChatModelLlmClient` (Gemini et Groq : 429 → `LlmQuotaException`
   sans nouvelle tentative, 503 → 1 nouvelle tentative, log durée + tokens + raisonnement ; `ChatModel` construit avec
   `maxRetries(0)`), `MockLlmClient`, `LlmConfig`. `AnswerCache` : disque, clé SHA-256 (question normalisée, ids des
   passages, modèle, `PROMPT_VERSION`) ; **incrémenter `AnswerCache.PROMPT_VERSION` quand le prompt ou le schéma change**.
   Cache seulement pour un client à quota (pas le mock).
+- Prompt v2 (`PromptBuilder`) : `bestPractice` = recommandation des passages (Item d'Effective Java, règle de Clean
+  Code ou du style guide, principe), reformulée, citée, avec le pourquoi ; vide seulement si aucun passage n'en porte.
+  `codeExample` applique la bonne pratique ; `pitfalls` reprend les raisons des sources ; citer d'abord les passages
+  les plus pertinents (`citations` dans cet ordre, sources affichées dans cet ordre). `Recommendations` repère les
+  passages-recommandations (« Item N: », « G35: », titre à l'impératif, style guide, « Design Principle ») : en-tête
+  « Recommendation: yes » dans le prompt, et `AssistantAnswer.bestPracticeMissing` (alerte en console) si le modèle
+  les ignore. Le mock suit les mêmes règles.
 - `LLM_PROVIDER` : `config/LlmProvider` + `LlmProviderConverter` (`@ConfigurationPropertiesBinding`) : casse
   indifférente, valeur inconnue = échec au démarrage avec « Valeurs possibles : mock, gemini, groq ».
 - Gemini : `gemini-3.8-flash` (gratuit au niveau Standard le 2026-12-06, tarifs revus au 01/01/2027, quota gratuit

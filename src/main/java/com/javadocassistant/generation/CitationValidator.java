@@ -1,8 +1,9 @@
 package com.javadocassistant.generation;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.TreeSet;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,29 +19,28 @@ public final class CitationValidator {
     private static final Pattern REFERENCE = Pattern.compile("(?<![\\w)])\\[(\\d+(?:\\s*,\\s*\\d+)*)]");
 
     public CitationCheck check(StructuredAnswer answer, int passageCount) {
-        var cited = new TreeSet<Integer>();
+        var foundInText = new LinkedHashSet<Integer>();
         var removed = new int[1];
-        var explanation = clean(answer.explanation(), passageCount, cited, removed);
-        var principle = clean(answer.principle(), passageCount, cited, removed);
-        var pitfalls = answer.pitfalls().stream().map(text -> clean(text, passageCount, cited, removed)).toList();
-        var caveats = answer.caveats().stream().map(text -> clean(text, passageCount, cited, removed)).toList();
-        var listed = new ArrayList<Integer>();
+        var explanation = clean(answer.explanation(), passageCount, foundInText, removed);
+        var bestPractice = clean(answer.bestPractice(), passageCount, foundInText, removed);
+        var pitfalls = answer.pitfalls().stream().map(text -> clean(text, passageCount, foundInText, removed)).toList();
+        var caveats = answer.caveats().stream().map(text -> clean(text, passageCount, foundInText, removed)).toList();
+        // Ordre de pertinence : la liste du modèle d'abord, puis les références du texte qu'elle oublie.
+        var cited = new LinkedHashSet<Integer>();
         for (int number : answer.citations()) {
             if (valid(number, passageCount)) {
                 cited.add(number);
-                if (!listed.contains(number)) {
-                    listed.add(number);
-                }
             } else {
                 removed[0]++;
             }
         }
-        var checked = new StructuredAnswer(answer.status(), explanation, principle, answer.codeExample(), pitfalls,
+        cited.addAll(foundInText);
+        var checked = new StructuredAnswer(answer.status(), explanation, bestPractice, answer.codeExample(), pitfalls,
                 caveats, List.copyOf(cited));
         return new CitationCheck(checked, removed[0], List.copyOf(cited));
     }
 
-    private static String clean(String text, int passageCount, TreeSet<Integer> cited, int[] removed) {
+    private static String clean(String text, int passageCount, Set<Integer> cited, int[] removed) {
         Matcher matcher = REFERENCE.matcher(text);
         var result = new StringBuilder();
         while (matcher.find()) {

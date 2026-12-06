@@ -46,8 +46,11 @@ class AskRunner implements ApplicationRunner {
         out.printf("%nQuestion : %s%nStatut   : %s%n", result.question(), answer.status());
         section("1. Explication", answer.explanation());
         if (!result.refused()) {
-            section("2. Principe / design pattern", answer.principle().isBlank() ? "(aucun pertinent)"
-                    : answer.principle());
+            section("2. Bonne pratique / principe", answer.bestPractice().isBlank()
+                    ? "(aucune recommandation dans les passages)" : answer.bestPractice());
+            if (result.bestPracticeMissing()) {
+                out.println("[!] Un passage fourni porte une recommandation, mais le modèle ne l'a pas reprise.");
+            }
             section("3. Exemple de code", answer.codeExample().isBlank() ? "(aucun)" : answer.codeExample());
             list("4. Erreurs à éviter / quand ne pas l'utiliser", answer.pitfalls());
         }
@@ -64,7 +67,7 @@ class AskRunner implements ApplicationRunner {
     }
 
     private void sources(AssistantAnswer result) {
-        out.printf("%n== 5. Sources ==%n");
+        out.printf("%n== 5. Sources (la plus pertinente d'abord) ==%n");
         if (result.passages().isEmpty()) {
             out.println("(aucun passage assez proche : la question sort des sources)");
             return;

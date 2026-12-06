@@ -138,8 +138,13 @@ numérotés [1] à [5] → LLM (sortie JSON imposée par un schéma) → validat
 - **Refus avant le LLM** : si la recherche ne renvoie aucun passage, la réponse est « Information non
   trouvée » et le LLM n'est pas appelé. Le modèle peut aussi refuser (`status: REFUSED`), deuxième sécurité.
 - **Réponse en JSON** (`generation/AnswerSchema`) : `status` (ANSWERED, PARTIAL, REFUSED), `explanation`,
-  `principle`, `codeExample`, `pitfalls`, `caveats` (couverture partielle, contradictions, livre dépassé
-  par une version récente de Java), `citations`. Les affirmations importantes sont suivies de [n].
+  `bestPractice` (la recommandation des sources : Item d'Effective Java, règle de Clean Code ou du style
+  guide, principe de conception, reformulée, citée et justifiée ; vide seulement si aucun passage n'en
+  contient), `codeExample` (applique la bonne pratique, pas seulement la syntaxe), `pitfalls` (avec les
+  raisons données par les sources), `caveats` (couverture partielle, contradictions, livre dépassé par une
+  version récente de Java), `citations` (la plus pertinente d'abord). Les affirmations importantes sont
+  suivies de [n]. Les passages qui portent une recommandation sont signalés au modèle
+  (« Recommendation: yes ») ; s'il les ignore, la console l'indique.
 - **Règles du prompt** : uniquement les passages ; au plus une ou deux phrases citées mot pour mot d'un
   livre ; réponse dans la langue de la question (anglais par défaut).
 - **Validation** : JSON conforme au schéma, sinon une seule nouvelle tentative puis une erreur claire ;

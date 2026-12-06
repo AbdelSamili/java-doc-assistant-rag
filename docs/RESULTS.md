@@ -540,3 +540,25 @@ courtes », ou « empêcher la modification d'un objet » à « immuabilité ».
 
 **Limites :** jeu de 45 questions avec réponse et 7 pièges, écrit par une seule personne. Les écarts de 1 ou
 2 questions ne sont pas significatifs, et les seuils ont été choisis sur ce même jeu.
+
+# Ingestion v5 : titres de signets (2026-12-06)
+
+Contrôle lors de l'étape 4 : un passage fourni au LLM (Java: A Beginner's Guide, « Varargs », p. 216-217)
+contenait une question-réponse sur les classes imbriquées statiques. Ce n'était pas un chunk à cheval sur
+deux sections, mais un encadré « Ask the Expert » imprimé en bas de page, au milieu d'une phrase de la
+section Varargs (limite connue, non corrigée : 136 chunks contiennent un encadré Q/R).
+
+La vérification a révélé un autre défaut, corrigé dans le pipeline v5 : quand le titre d'un signet n'était
+pas retrouvé sur sa page, toute la page passait à la nouvelle section, même le texte de la précédente.
+
+- Comparaison approchée des titres (10 % de différences) : 2 titres retrouvés (faute de frappe du signet,
+  ligature « fi » perdue).
+- Titre retiré avec l'en-tête répété (en haut de page) : la section commence en haut de page (comme avant).
+- Titre vraiment absent (7 cas) : le reste de la page porte les deux titres « ancienne / nouvelle ».
+
+| Réglage D1-div-rs | Chunks | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Pièges refusés |
+|---|---|---|---|---|---|---|
+| pipeline v4 | 4 314 | 89 % | 96 % | 96 % | 0,919 | 7/7 |
+| pipeline v5 | 4 318 | 91 % | 96 % | 96 % | 0,930 | 7/7 (meilleur piège −3,38, seuil −1,0) |
+
+Une question de plus au rang 1, ce qui n'est pas significatif sur 45 questions : surtout, pas de régression.

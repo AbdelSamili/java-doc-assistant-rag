@@ -16,10 +16,11 @@ class PromptBuilderTest {
 
         assertThat(request.userPrompt())
                 .contains("[1] Book: The Widget Book | Chapter: 2 Widgets | Section: Item 1: Build widgets"
-                        + " | Pages: 10-12\nA widget builder collects optional settings")
+                        + " | Pages: 10-12 | Recommendation: yes\nA widget builder collects optional settings")
                 .contains("[2] dev.java: Gadgets | Chapter: Basics | Section: Creating gadgets"
-                        + " | URL: https://dev.java/learn/gadgets/#creating")
-                .contains("[3] Style guide: Style Guide | Section: Column limit | URL: https://example.org/style#limit")
+                        + " | URL: https://dev.java/learn/gadgets/#creating\n")
+                .contains("[3] Style guide: Style Guide | Section: Column limit | URL: https://example.org/style#limit"
+                        + " | Recommendation: yes")
                 .endsWith("Question: How do I build a widget?\n");
         assertThat(request.userPrompt().indexOf("[1]")).isLessThan(request.userPrompt().indexOf("[2]"));
         assertThat(request.passages()).hasSize(3);
@@ -39,6 +40,47 @@ class PromptBuilderTest {
                 .contains("at most one or two sentences word for word")
                 .contains("language of the question")
                 .contains("use English");
+    }
+
+    @Test
+    void bestPracticeMustCarryTheRecommendationFoundInThePassages() {
+        var system = builder.build("q", TestPassages.numbered()).systemPrompt();
+
+        assertThat(system)
+                .contains("\"bestPractice\": the recommendation found in the passages, rephrased, with its reference [n]")
+                .contains("WHY it is better")
+                .contains("Leave it empty ONLY if no passage contains any recommendation")
+                .contains("\"Recommendation: yes\"")
+                .contains("Effective Java item")
+                .contains("Clean Code rule")
+                .contains("Google Java Style Guide rule")
+                .doesNotContain("\"principle\"");
+    }
+
+    @Test
+    void codeExampleAndPitfallsFollowTheSources() {
+        var system = builder.build("q", TestPassages.numbered()).systemPrompt();
+
+        assertThat(system)
+                .contains("\"codeExample\": a short, clean Java example that APPLIES the recommended practice")
+                .contains("(not just the syntax)")
+                .contains("\"pitfalls\": mistakes to avoid and when NOT to apply the practice, using the reasons"
+                        + " and consequences the sources give");
+    }
+
+    @Test
+    void mostRelevantPassagesAreCitedFirst() {
+        var system = builder.build("q", TestPassages.numbered()).systemPrompt();
+
+        assertThat(system)
+                .contains("Rely first on the passages most relevant to the question, and cite them first")
+                .contains("Ignore passages that are off topic")
+                .contains("the most relevant first");
+    }
+
+    @Test
+    void schemaUsesBestPracticeInsteadOfPrinciple() {
+        assertThat(AnswerSchema.REQUIRED).contains("bestPractice").doesNotContain("principle");
     }
 
     @Test

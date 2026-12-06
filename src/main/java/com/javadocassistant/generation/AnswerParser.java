@@ -36,7 +36,7 @@ public final class AnswerParser {
         return new StructuredAnswer(
                 status(root.get(AnswerSchema.STATUS)),
                 string(root, AnswerSchema.EXPLANATION),
-                string(root, AnswerSchema.PRINCIPLE),
+                string(root, AnswerSchema.BEST_PRACTICE),
                 string(root, AnswerSchema.CODE_EXAMPLE),
                 strings(root, AnswerSchema.PITFALLS),
                 strings(root, AnswerSchema.CAVEATS),

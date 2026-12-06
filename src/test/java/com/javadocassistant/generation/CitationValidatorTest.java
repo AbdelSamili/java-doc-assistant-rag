@@ -19,7 +19,7 @@ class CitationValidatorTest {
         var check = validator.check(answer, 3);
 
         assertThat(check.answer().explanation()).isEqualTo("Builders help [1]. Factories too. Both [1] and [2].");
-        assertThat(check.answer().principle()).isEqualTo("Immutability [3].");
+        assertThat(check.answer().bestPractice()).isEqualTo("Immutability [3].");
         assertThat(check.answer().pitfalls()).containsExactly("Avoid it for two fields.");
         assertThat(check.answer().codeExample()).isEqualTo("int first = args[9];"); // le code n'est pas touché
         assertThat(check.removed()).isEqualTo(5); // [6], 7, [0], [4] dans le texte ; 8 dans la liste

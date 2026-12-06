@@ -71,6 +71,32 @@ class AnswerServiceTest {
     }
 
     @Test
+    void citedSourcesFollowTheModelsOrderOfRelevance() {
+        var answer = new StructuredAnswer(AnswerStatus.ANSWERED, "Main point [3], also [1].", "Rule [3].", "",
+                List.of(), List.of(), List.of(3, 1));
+        var llm = new ScriptedLlm(new AnswerParser().toJson(answer));
+
+        var result = new AnswerService(searchReturning(TestPassages.three()), llm, Optional.empty(), 5).ask("q");
+
+        assertThat(result.cited()).extracting(p -> p.number()).containsExactly(3, 1);
+        assertThat(result.bestPracticeMissing()).isFalse();
+    }
+
+    @Test
+    void emptyBestPracticeDespiteARecommendationIsFlagged() {
+        var answer = new StructuredAnswer(AnswerStatus.ANSWERED, "Builders exist [1].", "", "", List.of(),
+                List.of(), List.of(1));
+        var llm = new ScriptedLlm(new AnswerParser().toJson(answer));
+
+        var flagged = new AnswerService(searchReturning(TestPassages.three()), llm, Optional.empty(), 5).ask("q");
+        var notFlagged = new AnswerService(searchReturning(List.of(TestPassages.devJava())), llm, Optional.empty(), 5)
+                .ask("q");
+
+        assertThat(flagged.bestPracticeMissing()).isTrue(); // Item 1 et la règle du style guide sont fournis
+        assertThat(notFlagged.bestPracticeMissing()).isFalse(); // aucune recommandation dans dev.java seul
+    }
+
+    @Test
     void invalidReferencesAreRemovedAndCounted() {
         var withBadReference = new StructuredAnswer(AnswerStatus.ANSWERED, "Builders [1] and factories [9].", "",
                 "", List.of(), List.of(), List.of(1, 9));

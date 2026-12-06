@@ -31,6 +31,7 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlin
  *   <li>page 5 : page illisible (police sans correspondance Unicode : caractères de zone privée).</li>
  * </ul>
  * Signets : « Chapter 1 Basics » (p. 1) › « Section 1.1 Gadgets » (p. 2), « Chapter 2 Advanced » (p. 4).
+ * {@link #create(Path, String)} change le titre du signet de la section (faute de frappe, titre absent).
  */
 public final class FakeBookPdf {
 
@@ -53,6 +54,11 @@ public final class FakeBookPdf {
     }
 
     public static Path create(Path file) throws IOException {
+        return create(file, SECTION_1_1);
+    }
+
+    /** Même livre, mais le signet de la section 1.1 porte {@code sectionBookmark} (le texte ne change pas). */
+    public static Path create(Path file, String sectionBookmark) throws IOException {
         var regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
         var mono = new PDType1Font(Standard14Fonts.FontName.COURIER);
         try (var document = new PDDocument()) {
@@ -97,7 +103,7 @@ public final class FakeBookPdf {
 
             writeUnreadablePage(document, pages[4]);
 
-            addOutline(document, pages);
+            addOutline(document, pages, sectionBookmark);
             document.save(file.toFile());
         }
         return file;
@@ -156,11 +162,11 @@ public final class FakeBookPdf {
                 new ByteArrayInputStream(operators.getBytes(StandardCharsets.US_ASCII))));
     }
 
-    private static void addOutline(PDDocument document, PDPage[] pages) {
+    private static void addOutline(PDDocument document, PDPage[] pages, String sectionBookmark) {
         var outline = new PDDocumentOutline();
         document.getDocumentCatalog().setDocumentOutline(outline);
         var chapter1 = item(CHAPTER_1, pages[0]);
-        chapter1.addLast(item(SECTION_1_1, pages[1]));
+        chapter1.addLast(item(sectionBookmark, pages[1]));
         outline.addLast(chapter1);
         outline.addLast(item(CHAPTER_2, pages[3]));
     }

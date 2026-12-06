@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class AnswerCache {
 
     /** À incrémenter quand le prompt ou le schéma change : les anciennes réponses ne servent plus. */
-    static final int PROMPT_VERSION = 1;
+    static final int PROMPT_VERSION = 2; // 2 : bestPractice, recommandations, pitfalls des sources
 
     private static final Logger log = LoggerFactory.getLogger(AnswerCache.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();

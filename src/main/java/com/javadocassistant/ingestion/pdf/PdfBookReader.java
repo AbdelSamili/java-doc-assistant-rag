@@ -9,6 +9,7 @@ import com.javadocassistant.ingestion.pdf.OutlineResolver.OutlineEntry;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.pdfbox.Loader;
@@ -19,6 +20,9 @@ import org.apache.pdfbox.pdmodel.PDDocument;
  * après nettoyage : pages illisibles écartées, en-têtes et pieds supprimés, césures recollées.
  */
 public final class PdfBookReader {
+
+    /** Lignes du haut de page (en-tête courant compris) où chercher un titre retiré au nettoyage. */
+    private static final int TOP_LINES = 4;
 
     private final PageQualityAnalyzer qualityAnalyzer;
     private final Map<String, String> bookTitles;
@@ -49,7 +53,9 @@ public final class PdfBookReader {
             var cleanPages = headerFooterRemover.clean(readablePages, labels);
             var outline = outlineResolver.entries(document);
             var title = resolveTitle(fileName, document);
-            var sections = buildSections(fileName, title, cleanPages, labels, outline);
+            var rawPages = new HashMap<Integer, PdfPage>();
+            readablePages.forEach(page -> rawPages.put(page.pdfPage(), page));
+            var sections = buildSections(fileName, title, cleanPages, rawPages, labels, outline);
             return new SourceDocument(fileName, SourceType.BOOK, sections,
                     allPages.size(), allPages.size() - readablePages.size());
         }
@@ -74,12 +80,13 @@ public final class PdfBookReader {
     }
 
     private List<Section> buildSections(String fileName, String title, List<PdfPage> pages,
-            Map<Integer, String> labels, List<OutlineEntry> outline) {
+            Map<Integer, PdfPage> rawPages, Map<Integer, String> labels, List<OutlineEntry> outline) {
         var builder = new SectionsBuilder(fileName, title);
         var position = new OutlinePosition();
         int nextEntry = 0;
 
         for (PdfPage page : pages) {
+            position.settle();
             while (nextEntry < outline.size() && outline.get(nextEntry).pdfPage() < page.pdfPage()) {
                 position.enter(outline.get(nextEntry++));
             }
@@ -89,8 +96,23 @@ public final class PdfBookReader {
             while (nextEntry < outline.size() && outline.get(nextEntry).pdfPage() == page.pdfPage()) {
                 var entry = outline.get(nextEntry++);
                 int headingLine = findHeading(lines, entry.title(), segmentStart);
+                if (headingLine < 0 && segmentStart == 0 && headingAtTop(rawPages.get(page.pdfPage()), entry.title())) {
+                    headingLine = 0; // titre en haut de page, retiré avec l'en-tête répété : la section commence là
+                }
+                if (headingLine < 0) {
+                    // Titre introuvable : on ne sait pas où l'ancienne section finit sur cette page. Le reste de la
+                    // page porte les deux titres ; les pages suivantes, le nouveau seul. Un chapitre commence en
+                    // haut de page : il prend la page entière.
+                    if (entry.level() == 0) {
+                        position.enter(entry);
+                    } else {
+                        position.enterAmbiguous(entry);
+                    }
+                    continue;
+                }
                 builder.add(position, blockAssembler.assemble(lines.subList(segmentStart, headingLine), pageRef));
                 segmentStart = headingLine;
+                position.settle();
                 position.enter(entry);
             }
             builder.add(position, blockAssembler.assemble(lines.subList(segmentStart, lines.size()), pageRef));
@@ -98,20 +120,50 @@ public final class PdfBookReader {
         return builder.build();
     }
 
-    /** Ligne où commence le titre du signet ; à défaut, début du segment courant. */
+    /** Ligne où commence le titre du signet, ou -1 s'il n'est pas sur la page (après {@code from}). */
     private static int findHeading(List<PdfLine> lines, String title, int from) {
         for (int i = from; i < lines.size(); i++) {
             if (OutlineResolver.lineMatchesTitle(lines.get(i).text(), title)) {
                 return i;
             }
         }
-        return from;
+        return -1;
+    }
+
+    /**
+     * Vrai si le titre est dans les premières lignes de la page brute : en haut de page, juste sous l'en-tête
+     * courant, il peut avoir été retiré par {@link HeaderFooterRemover} comme ligne répétée (« Try This 5-1 »).
+     */
+    private static boolean headingAtTop(PdfPage rawPage, String title) {
+        if (rawPage == null) {
+            return false;
+        }
+        var top = rawPage.lines().subList(0, Math.min(TOP_LINES, rawPage.lines().size()));
+        return top.stream().anyMatch(line -> OutlineResolver.lineMatchesTitle(line.text(), title));
     }
 
     /** Chapitre (signet de niveau 0) et section (signet le plus profond) courants. */
     private static final class OutlinePosition {
 
         private final List<String> titlesByLevel = new ArrayList<>();
+        /** Titre double « ancienne / nouvelle » le temps d'une page dont le titre est introuvable. */
+        private String ambiguousSection;
+
+        /**
+         * Entrée dans une section dont le titre n'est pas retrouvé sur la page : jusqu'à {@link #settle()}, la
+         * section s'appelle « ancienne section (ou chapitre) / nouvelle section ».
+         */
+        void enterAmbiguous(OutlineEntry entry) {
+            var previous = ambiguousSection != null ? ambiguousSection
+                    : section().isEmpty() ? chapter() : section();
+            enter(entry);
+            ambiguousSection = previous.isEmpty() ? null : previous + " / " + entry.title();
+        }
+
+        /** Fin de l'ambiguïté : nouvelle page, ou titre suivant retrouvé sur la page. */
+        void settle() {
+            ambiguousSection = null;
+        }
 
         void enter(OutlineEntry entry) {
             while (titlesByLevel.size() > entry.level()) {
@@ -128,6 +180,9 @@ public final class PdfBookReader {
         }
 
         String section() {
+            if (ambiguousSection != null) {
+                return ambiguousSection;
+            }
             return titlesByLevel.size() < 2 ? "" : titlesByLevel.getLast();
         }
     }

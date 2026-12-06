@@ -12,6 +12,9 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlin
 /** Lit les signets du PDF : titre, profondeur et page de destination de chacun, dans l'ordre du livre. */
 public final class OutlineResolver {
 
+    /** Longueur minimale (lettres et chiffres) pour accepter un titre approché. */
+    static final int MIN_FUZZY_LENGTH = 12;
+
     /**
      * Signet résolu.
      *
@@ -50,16 +53,51 @@ public final class OutlineResolver {
         return title.replaceAll("[\\s\\u00A0\\u2000-\\u200B]+", " ").replaceAll("\\p{Cc}", "").strip();
     }
 
-    /** Vrai si la ligne est (le début de) le titre du signet, à la casse et à la ponctuation près. */
+    /**
+     * Vrai si la ligne est (le début de) le titre du signet, à la casse et à la ponctuation près, ou s'en écarte
+     * d'au plus 10 % (au moins 12 lettres et chiffres).
+     */
     public static boolean lineMatchesTitle(String line, String title) {
         var normalizedLine = lettersAndDigits(line);
         var normalizedTitle = lettersAndDigits(title);
         if (normalizedLine.length() < 4 || normalizedTitle.isEmpty()) {
             return false;
         }
-        return normalizedLine.equals(normalizedTitle)
+        if (normalizedLine.equals(normalizedTitle)
                 || (normalizedLine.length() >= 8 && normalizedTitle.startsWith(normalizedLine))
-                || (normalizedTitle.length() >= 8 && normalizedLine.startsWith(normalizedTitle));
+                || (normalizedTitle.length() >= 8 && normalizedLine.startsWith(normalizedTitle))) {
+            return true;
+        }
+        // Signet ou ligne à quelques lettres près (faute de frappe du signet, ligature « fi » perdue).
+        var lineLetters = normalizedLine;
+        var titleLetters = normalizedTitle;
+        if (lineLetters.length() < titleLetters.length()) {
+            titleLetters = titleLetters.substring(0, lineLetters.length()); // titre sur deux lignes
+        } else if (lineLetters.length() > titleLetters.length() + 2) {
+            lineLetters = lineLetters.substring(0, titleLetters.length()); // texte après le titre
+        }
+        return titleLetters.length() >= MIN_FUZZY_LENGTH
+                && editDistance(lineLetters, titleLetters) <= Math.max(1, titleLetters.length() / 10);
+    }
+
+    /** Distance de Levenshtein (insertions, suppressions, substitutions). */
+    static int editDistance(String a, String b) {
+        var previous = new int[b.length() + 1];
+        var current = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            previous[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            current[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int substitution = previous[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1);
+                current[j] = Math.min(substitution, Math.min(previous[j], current[j - 1]) + 1);
+            }
+            var swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return previous[b.length()];
     }
 
     private static String lettersAndDigits(String text) {

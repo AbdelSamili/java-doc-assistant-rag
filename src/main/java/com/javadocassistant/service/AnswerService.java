@@ -10,6 +10,7 @@ import com.javadocassistant.generation.LlmClient;
 import com.javadocassistant.generation.LlmResponse;
 import com.javadocassistant.generation.NumberedPassage;
 import com.javadocassistant.generation.PromptBuilder;
+import com.javadocassistant.generation.Recommendations;
 import com.javadocassistant.generation.StructuredAnswer;
 import com.javadocassistant.retrieval.SearchResult;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ public final class AnswerService {
         if (results.isEmpty()) {
             log.info("Question refusée par la recherche, LLM non appelé");
             return new AssistantAnswer(cleanQuestion, StructuredAnswer.refusal(NOT_FOUND), List.of(), List.of(), 0,
-                    GenerationStats.searchOnly(searchMillis));
+                    false, GenerationStats.searchOnly(searchMillis));
         }
 
         var passages = NumberedPassage.number(results);
@@ -107,7 +108,8 @@ public final class AnswerService {
         var stats = stats(responses, searchMillis);
         if (check.answer().status() == AnswerStatus.REFUSED) {
             log.info("Le modèle refuse de répondre : les passages ne couvrent pas la question");
-            return new AssistantAnswer(cleanQuestion, check.answer(), passages, List.of(), check.removed(), stats);
+            return new AssistantAnswer(cleanQuestion, check.answer(), passages, List.of(), check.removed(), false,
+                    stats);
         }
         cache.ifPresent(c -> c.put(key, cleanQuestion, llm.model(), passageIds, check.answer(), check.removed()));
         return answer(cleanQuestion, check.answer(), passages, check.removed(), stats);
@@ -115,8 +117,12 @@ public final class AnswerService {
 
     private static AssistantAnswer answer(String question, StructuredAnswer answer, List<NumberedPassage> passages,
             int removed, GenerationStats stats) {
-        var cited = passages.stream().filter(p -> answer.citations().contains(p.number())).toList();
-        return new AssistantAnswer(question, answer, passages, cited, removed, stats);
+        var cited = answer.citations().stream().map(number -> passages.get(number - 1)).toList();
+        boolean bestPracticeMissing = answer.bestPractice().isBlank() && Recommendations.anyRecommendation(passages);
+        if (bestPracticeMissing) {
+            log.warn("bestPractice vide alors qu'au moins un passage porte une recommandation");
+        }
+        return new AssistantAnswer(question, answer, passages, cited, removed, bestPracticeMissing, stats);
     }
 
     private GenerationStats stats(List<LlmResponse> responses, long searchMillis) {
