@@ -2,6 +2,7 @@ package com.javadocassistant.retrieval;
 
 import com.javadocassistant.config.AssistantProperties;
 import com.javadocassistant.config.AssistantProperties.Hybrid;
+import com.javadocassistant.config.AssistantProperties.Retrieval;
 import com.javadocassistant.config.StoreKind;
 import com.javadocassistant.ingestion.index.IndexPaths;
 import com.javadocassistant.store.FullTextSearch;
@@ -44,20 +45,27 @@ class RetrievalConfig {
     @Lazy
     RetrievalPipeline retrievalPipeline(AssistantProperties properties, VectorSearchService vectorSearchService) {
         var retrieval = properties.retrieval();
-        var hybrid = retrieval.hybrid();
         TextSearch textSearch = null;
         if (properties.store() == StoreKind.PGVECTOR) {
             var settings = properties.pgvector();
             textSearch = new FullTextSearch(PgVectorStoreFactory.dataSource(settings),
                     PgVectorStoreFactory.schema(settings, properties.embedding().model()));
-        } else if (hybrid.enabled()) {
+        } else if (retrieval.hybrid().enabled()) {
             log.warn("Recherche hybride désactivée : le stockage en mémoire n'a pas de recherche plein texte"
                     + " (assistant.store=pgvector pour l'activer)");
-            hybrid = new Hybrid(false, hybrid.vectorCandidates(), hybrid.textCandidates(), hybrid.rrfK());
+            var hybrid = retrieval.hybrid();
+            retrieval = new Retrieval(retrieval.defaultK(), retrieval.minScore(),
+                    new Hybrid(false, hybrid.vectorCandidates(), hybrid.textCandidates(), hybrid.rrfK()),
+                    retrieval.diversity(), retrieval.rerank(), retrieval.refusal());
         }
-        var pipeline = new RetrievalPipeline(vectorSearchService, textSearch, hybrid, retrieval.diversity(),
-                retrieval.minScore());
-        log.info("Chaîne de recherche : {}", pipeline.describe());
+        Reranker reranker = retrieval.rerank().enabled() ? loadReranker(properties.reranker()) : null;
+        var pipeline = new RetrievalPipeline(vectorSearchService, textSearch, reranker, retrieval);
+        log.info("Chaîne de recherche : {} ; {}", pipeline.describe(), pipeline.describeRefusal());
         return pipeline;
+    }
+
+    static CrossEncoderReranker loadReranker(AssistantProperties.Reranker settings) {
+        return CrossEncoderReranker.load(Path.of(settings.modelPath()), Path.of(settings.tokenizerPath()),
+                settings.maxLength());
     }
 }

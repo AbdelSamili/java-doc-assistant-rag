@@ -22,6 +22,7 @@ public final class ComparisonReportWriter {
         groupTable(md, summaries, "Par source", summary -> summary.result().bySource());
         scoreTable(md, summaries);
         offTopicTable(md, summaries);
+        thresholdTable(md, summaries);
         rankTable(md, summaries);
         return md.toString();
     }
@@ -79,11 +80,17 @@ public final class ComparisonReportWriter {
     }
 
     private static void scoreTable(StringBuilder md, List<ExperimentSummary> summaries) {
-        md.append("## Meilleur score par question (similarité cosinus du 1er passage)\n\n")
-                .append("| Réglage | Groupe | n | min | Q1 | médiane | Q3 | max |\n|---|---|---|---|---|---|---|---|\n");
+        md.append("## Meilleur score par question (similarité cosinus ; reranker : logit du cross-encoder)\n\n")
+                .append("| Réglage | Score | Groupe | n | min | Q1 | médiane | Q3 | max |\n|---|---|---|---|---|---|---|---|---|\n");
         for (ExperimentSummary summary : summaries) {
-            distributionRow(md, summary.experiment().name(), "avec réponse", summary.result().answerableTopScores());
-            distributionRow(md, summary.experiment().name(), "hors sujet", summary.result().offTopicTopScores());
+            var name = summary.experiment().name();
+            var result = summary.result();
+            distributionRow(md, name + " | cosinus", "avec réponse", result.answerableTopScores());
+            distributionRow(md, name + " | cosinus", "hors sujet", result.offTopicTopScores());
+            if (result.hasRerankScores()) {
+                distributionRow(md, name + " | reranker", "avec réponse", result.answerableTopRerankScores());
+                distributionRow(md, name + " | reranker", "hors sujet", result.offTopicTopRerankScores());
+            }
         }
         md.append('\n');
     }
@@ -91,17 +98,54 @@ public final class ComparisonReportWriter {
     private static void offTopicTable(StringBuilder md, List<ExperimentSummary> summaries) {
         var offTopic = summaries.getFirst().result().outcomes().stream().filter(QuestionOutcome::offTopic)
                 .map(QuestionOutcome::id).toList();
-        md.append("## Questions hors sujet : meilleur score\n\n| Question |");
+        var reranked = summaries.stream().filter(summary -> summary.result().hasRerankScores()).toList();
+        md.append("## Questions hors sujet : meilleur score (cosinus, puis reranker)\n\n| Question |");
         summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
-        md.append("\n|---|").append("---|".repeat(summaries.size())).append('\n');
+        reranked.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" (reranker) |"));
+        md.append("\n|---|").append("---|".repeat(summaries.size() + reranked.size())).append('\n');
         for (String id : offTopic) {
             md.append("| ").append(id).append(" |");
             for (ExperimentSummary summary : summaries) {
                 md.append(outcome(summary, id).map(o -> String.format(Locale.ROOT, " %.3f |", o.topScore())).orElse(" – |"));
             }
+            for (ExperimentSummary summary : reranked) {
+                md.append(outcome(summary, id).map(o -> String.format(Locale.ROOT, " %.3f |", o.topRerankScore()))
+                        .orElse(" – |"));
+            }
             md.append('\n');
         }
         md.append('\n');
+    }
+
+    /** Séparation vraies questions / pièges et effet de deux seuils, pour chaque réglage et chaque score. */
+    private static void thresholdTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        md.append("## Seuil de refus (question acceptée si meilleur score ≥ seuil)\n\n")
+                .append("| Réglage | Score | min vraies | max pièges | marge | seuil 0 piège : seuil / perdues (réponse trouvée) / pièges acceptés")
+                .append(" | seuil erreurs min. : seuil / perdues (réponse trouvée) / pièges acceptés |\n")
+                .append("|---|---|---|---|---|---|---|\n");
+        for (ExperimentSummary summary : summaries) {
+            var outcomes = summary.result().outcomes();
+            thresholdRow(md, summary.experiment().name(), "cosinus",
+                    outcomes.stream().map(ThresholdAnalysis.Point::cosine).toList());
+            if (summary.result().hasRerankScores()) {
+                thresholdRow(md, summary.experiment().name(), "reranker",
+                        outcomes.stream().map(ThresholdAnalysis.Point::reranker).toList());
+            }
+        }
+        md.append('\n');
+    }
+
+    private static void thresholdRow(StringBuilder md, String name, String score, List<ThresholdAnalysis.Point> points) {
+        var analysis = new ThresholdAnalysis(points);
+        md.append(String.format(Locale.ROOT, "| %s | %s | %.3f | %.3f | %+.3f | %s | %s |%n", name, score,
+                analysis.minAnswerable(), analysis.maxOffTopic(), analysis.margin(),
+                describe(analysis.zeroTrapThreshold()), describe(analysis.minimumErrorThreshold())));
+    }
+
+    private static String describe(ThresholdAnalysis.Outcome outcome) {
+        return String.format(Locale.ROOT, "%.3f / %d (%d) / %d%s", outcome.threshold(), outcome.lost(),
+                outcome.lostWithAnswer(), outcome.acceptedTraps().size(),
+                outcome.acceptedTraps().isEmpty() ? "" : " " + outcome.acceptedTraps());
     }
 
     private static void rankTable(StringBuilder md, List<ExperimentSummary> summaries) {

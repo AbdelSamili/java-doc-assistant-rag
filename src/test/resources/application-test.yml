@@ -1,5 +1,11 @@
-# Profil des tests : index JSON en mémoire, aucun service externe (ni Docker, ni Gemini).
+# Profil des tests : index JSON en mémoire, aucun service externe (ni Docker, ni Gemini), aucun modèle
+# téléchargé (le reranker n'est pas versionné : il est désactivé, donc le refus sur son score aussi).
 assistant:
   store: memory
   llm:
     provider: mock
+  retrieval:
+    rerank:
+      enabled: false
+    refusal:
+      score: none

@@ -11,7 +11,7 @@ public final class PgVectorConnectionCheck {
     }
 
     public static void verify(AssistantProperties.Pgvector settings) {
-        var dataSource = PgVectorStoreFactory.dataSource(settings);
+        var dataSource = PgVectorStoreFactory.unpooledDataSource(settings);
         try (var connection = dataSource.getConnection()) {
             connection.isValid(PgVectorStoreFactory.CONNECT_TIMEOUT_SECONDS);
         } catch (SQLException e) {

@@ -7,7 +7,11 @@ import com.javadocassistant.config.StoreKind;
 import com.javadocassistant.ingestion.CorpusLayout;
 import com.javadocassistant.ingestion.IngestionService;
 import com.javadocassistant.ingestion.index.IndexPaths;
+import com.javadocassistant.config.AssistantProperties.Refusal;
+import com.javadocassistant.config.AssistantProperties.Retrieval;
+import com.javadocassistant.retrieval.CrossEncoderReranker;
 import com.javadocassistant.retrieval.EmbeddingIndexLoader;
+import com.javadocassistant.retrieval.Reranker;
 import com.javadocassistant.retrieval.RetrievalPipeline;
 import com.javadocassistant.retrieval.TextSearch;
 import com.javadocassistant.retrieval.VectorSearchService;
@@ -69,6 +73,7 @@ class ExperimentRunner implements ApplicationRunner {
     private final AssistantProperties properties;
     private final Map<EmbeddingModelKind, EmbeddingModel> models = new EnumMap<>(EmbeddingModelKind.class);
     private final Map<String, Duration> builtIndexes = new HashMap<>();
+    private Reranker reranker;
 
     ExperimentRunner(AssistantProperties properties) {
         this.properties = properties;
@@ -172,7 +177,20 @@ class ExperimentRunner implements ApplicationRunner {
             default -> throw new IllegalStateException("Stockage inconnu : " + store);
         }
         var vectorSearch = new VectorSearchService(storeLoader, model, kind, 0.0);
-        return new RetrievalPipeline(vectorSearch, textSearch, experiment.hybrid(), experiment.diversity(), 0.0);
+        var settings = new Retrieval(RetrievalEvaluator.DEPTH, 0.0, experiment.hybrid(), experiment.diversity(),
+                experiment.rerank(), Refusal.NEVER);
+        return new RetrievalPipeline(vectorSearch, textSearch, experiment.rerank().enabled() ? reranker() : null,
+                settings);
+    }
+
+    /** Cross-encoder chargé une seule fois, au premier réglage qui le demande. */
+    private Reranker reranker() {
+        if (reranker == null) {
+            var settings = properties.reranker();
+            reranker = CrossEncoderReranker.load(Path.of(settings.modelPath()), Path.of(settings.tokenizerPath()),
+                    settings.maxLength());
+        }
+        return reranker;
     }
 
     /** Construit l'index s'il n'est pas à jour ; renvoie la durée de la dernière construction. */

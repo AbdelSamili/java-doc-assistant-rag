@@ -30,7 +30,8 @@ public record AssistantProperties(
         @NotNull Embedding embedding,
         @NotNull Retrieval retrieval,
         @NotNull Evaluation evaluation,
-        List<Experiment> experiments) {
+        List<Experiment> experiments,
+        @NotNull @Valid Reranker reranker) {
 
     public AssistantProperties {
         experiments = experiments == null ? List.of() : List.copyOf(experiments);
@@ -150,17 +151,67 @@ public record AssistantProperties(
      * @param minScore  score de similarité cosinus minimal (0 : pas de filtre)
      * @param hybrid    recherche hybride vecteur + plein texte (absente : désactivée)
      * @param diversity dédoublonnage par section et MMR (absente : désactivés)
+     * @param rerank    reclassement des candidats par le cross-encoder (absent : désactivé)
+     * @param refusal   refus de répondre si le meilleur passage est trop faible (absent : jamais)
      */
     public record Retrieval(
             @Positive int defaultK,
             @DecimalMin("0.0") @DecimalMax("1.0") double minScore,
             @Valid Hybrid hybrid,
-            @Valid Diversity diversity) {
+            @Valid Diversity diversity,
+            @Valid Rerank rerank,
+            @Valid Refusal refusal) {
 
         public Retrieval {
             hybrid = hybrid == null ? Hybrid.DISABLED : hybrid;
             diversity = diversity == null ? Diversity.DISABLED : diversity;
+            rerank = rerank == null ? Rerank.DISABLED : rerank;
+            refusal = refusal == null ? Refusal.NEVER : refusal;
         }
+
+        @AssertTrue(message = "le refus sur le score du reranker exige assistant.retrieval.rerank.enabled=true")
+        public boolean isRefusalConsistent() {
+            return refusal.score() != RefusalScore.RERANKER || rerank.enabled();
+        }
+    }
+
+    /**
+     * Reranker cross-encoder.
+     *
+     * @param candidates avec {@code reorder} : les N meilleurs passages de la recherche sont relus par le
+     *                   cross-encoder avec la question, puis reclassés selon son score (avant dédoublonnage et MMR)
+     * @param reorder    faux : l'ordre de la recherche est gardé ; seuls les k passages finaux reçoivent un score
+     *                   du cross-encoder, qui sert au refus (k paires au lieu de N)
+     */
+    public record Rerank(boolean enabled, @Positive int candidates, Boolean reorder) {
+
+        public static final Rerank DISABLED = new Rerank(false, 20, true);
+
+        public Rerank {
+            reorder = reorder == null || reorder;
+        }
+    }
+
+    /** Score utilisé pour décider qu'une question est hors du corpus. */
+    public enum RefusalScore { NONE, COSINE, RERANKER }
+
+    /**
+     * Refus : si le meilleur score des passages trouvés (cosinus ou reranker) est sous le seuil, la recherche
+     * ne renvoie rien et la génération répondra que la question sort des sources.
+     *
+     * @param threshold seuil propre au score choisi (le score du reranker est un logit, sans bornes)
+     */
+    public record Refusal(@NotNull RefusalScore score, double threshold) {
+
+        public static final Refusal NEVER = new Refusal(RefusalScore.NONE, 0.0);
+    }
+
+    /**
+     * Fichiers du cross-encoder ONNX (téléchargés, non versionnés).
+     *
+     * @param maxLength longueur maximale question + passage, en tokens (512 pour ms-marco-MiniLM-L-6-v2)
+     */
+    public record Reranker(@NotBlank String modelPath, @NotBlank String tokenizerPath, @Positive int maxLength) {
     }
 
     /**
@@ -209,6 +260,7 @@ public record AssistantProperties(
      * @param mergeStyleGuideSections défaut vrai (comportement de l'étape 3a)
      * @param hybrid                  défaut : désactivé
      * @param diversity               défaut : désactivée
+     * @param rerank                  défaut : désactivé (modèle : {@code assistant.reranker})
      */
     public record Experiment(
             @NotBlank String name,
@@ -219,13 +271,15 @@ public record AssistantProperties(
             @Pattern(regexp = "[A-Za-z0-9_]+", message = "nom d'index : lettres, chiffres et _") String index,
             Boolean mergeStyleGuideSections,
             @Valid Hybrid hybrid,
-            @Valid Diversity diversity) {
+            @Valid Diversity diversity,
+            @Valid Rerank rerank) {
 
         public Experiment {
             index = index == null || index.isBlank() ? name : index;
             mergeStyleGuideSections = mergeStyleGuideSections == null || mergeStyleGuideSections;
             hybrid = hybrid == null ? Hybrid.DISABLED : hybrid;
             diversity = diversity == null ? Diversity.DISABLED : diversity;
+            rerank = rerank == null ? Rerank.DISABLED : rerank;
         }
     }
 }

@@ -6,7 +6,8 @@ import java.util.List;
  * Résultat de la recherche pour une question.
  *
  * @param rank              rang (1 = premier) du premier passage correct, 0 s'il n'est pas dans le top-k
- * @param topScore          score du premier passage, qu'il soit correct ou non
+ * @param topScore          meilleure similarité cosinus des passages renvoyés, qu'ils soient corrects ou non
+ * @param topRerankScore    meilleur score du reranker, NaN sans reranker
  * @param firstCorrectScore score du premier passage correct, NaN s'il n'y en a pas
  * @param topResults        identifiants et citations des premiers passages, pour analyser les échecs
  * @param latencyMillis     durée de la recherche (embedding de la question compris), en millisecondes
@@ -19,6 +20,7 @@ public record QuestionOutcome(
         boolean offTopic,
         int rank,
         double topScore,
+        double topRerankScore,
         double firstCorrectScore,
         List<String> topResults,
         double latencyMillis) {

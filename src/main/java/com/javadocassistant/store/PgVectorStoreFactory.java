@@ -5,6 +5,10 @@ import com.javadocassistant.config.EmbeddingModelKind;
 import dev.langchain4j.store.embedding.pgvector.DefaultMetadataStorageConfig;
 import dev.langchain4j.store.embedding.pgvector.MetadataStorageMode;
 import dev.langchain4j.store.embedding.pgvector.PgVectorEmbeddingStore;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.sql.DataSource;
 import org.postgresql.ds.PGSimpleDataSource;
 
@@ -17,11 +21,52 @@ public final class PgVectorStoreFactory {
     private PgVectorStoreFactory() {
     }
 
+    /** Taille du pool : la recherche fait une ou deux requêtes à la fois, le chargement une seule. */
+    static final int MAX_POOL_SIZE = 4;
+
+    private static final Map<PoolKey, HikariDataSource> POOLS = new ConcurrentHashMap<>();
+
     /**
-     * Source de connexions simple (une connexion par opération : le chargement et la recherche en console
-     * n'ont pas besoin de pool). {@code hnsw.ef_search} est fixé pour chaque session.
+     * Pool de connexions (HikariCP), partagé par toutes les tables d'une même base : la recherche vectorielle,
+     * le plein texte, le chargeur et les tables d'expérience réutilisent les mêmes connexions. Sans pool,
+     * chaque requête ouvrait une connexion, ce qui pesait sur la latence mesurée. Aucune connexion n'est
+     * ouverte à la création du pool.
      */
     public static DataSource dataSource(AssistantProperties.Pgvector settings) {
+        var key = PoolKey.of(settings);
+        return POOLS.computeIfAbsent(key, ignored -> newPool(settings));
+    }
+
+    private static HikariDataSource newPool(AssistantProperties.Pgvector settings) {
+        var config = new HikariConfig();
+        config.setDataSource(unpooledDataSource(settings));
+        config.setPoolName("pgvector-" + settings.database());
+        config.setMaximumPoolSize(MAX_POOL_SIZE);
+        config.setMinimumIdle(1);
+        config.setConnectionTimeout(CONNECT_TIMEOUT_SECONDS * 1000L);
+        config.setInitializationFailTimeout(-1);
+        return new HikariDataSource(config);
+    }
+
+    /** Ce qui distingue deux bases : la table n'en fait pas partie (une table = une requête, pas une connexion). */
+    record PoolKey(String host, int port, String database, String user, String password, int efSearch) {
+
+        static PoolKey of(AssistantProperties.Pgvector settings) {
+            return new PoolKey(settings.host(), settings.port(), settings.database(), settings.user(),
+                    settings.password(), settings.efSearch());
+        }
+
+        @Override
+        public String toString() {
+            return "PoolKey[" + user + "@" + host + ":" + port + "/" + database + ", efSearch=" + efSearch + "]";
+        }
+    }
+
+    /**
+     * Source de connexions sans pool (une connexion par opération), pour le contrôle de démarrage : l'erreur
+     * PostgreSQL d'origine (SQLSTATE) remonte telle quelle. {@code hnsw.ef_search} est fixé pour chaque session.
+     */
+    public static DataSource unpooledDataSource(AssistantProperties.Pgvector settings) {
         if (settings.password() == null || settings.password().isBlank()) {
             throw new PgVectorUnavailableException(PgVectorUnavailableException.Reason.MISSING_PASSWORD,
                     PgVectorConnectionCheck.target(settings), "définissez POSTGRES_PASSWORD (fichier .env copié"

@@ -49,10 +49,9 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 1. Ingestion : PDF (PDFBox, chapitres via les signets, numéro de page), HTML (sections du style guide), Markdown dev.java (URL) ; détecter le texte illisible (**fait**, option A : pages illisibles écartées, pas d'OCR)
 2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait**)
    2b. Base vectorielle PGVector (Docker), chargée depuis l'index JSON, colonne tsvector + GIN (**fait**)
-3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**3a fait** : recherche,
-   jeu d'évaluation, comparaison de 4 réglages, voir `docs/RESULTS.md` ; **3b partie 1 faite** : style guide
-   sans fusion, hybride RRF, dédoublonnage + MMR, expériences PGVector avec latence ; **partie 2 à faire** :
-   reranker cross-encoder ONNX, réglage E bge-small 120-190 mots, seuil de refus cosinus vs reranker, rapport)
+3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**fait** : 3a recherche et
+   jeu d'évaluation ; 3b partie 1 style guide sans fusion, hybride RRF, dédoublonnage + MMR ; 3b partie 2
+   pool HikariCP, reranker cross-encoder, réglage E bge-small, seuil de refus, synthèse dans `docs/RESULTS.md`)
 4. Génération : prompt en 5 sections, client Gemini et client mock
 5. API REST (`api/`) + service d'orchestration
 6. Frontend React + Vite dans `frontend/`
@@ -122,6 +121,35 @@ encore 256 tokens. Head First Design Patterns : mise en page riche, le code des 
 - Piège de mise en œuvre : `@Lazy` sur un paramètre de type classe `final` (ex. `VectorSearchService`) fait
   échouer Spring (proxy CGLIB impossible) ; `ApplicationStartupTest` construit le pipeline pour le détecter.
 
+## Recherche, étape 3b partie 2
+
+- **Pool** : `PgVectorStoreFactory.dataSource` = `HikariDataSource` mis en cache par cible de connexion
+  (hôte, port, base, utilisateur, ef_search ; pas la table), max 4. `unpooledDataSource` pour
+  `PgVectorConnectionCheck` (message d'erreur d'origine). Latence D1-div 114 → 80 ms.
+- **Reranker** : `Reranker` (interface), `CrossEncoderReranker` (`OnnxScoringModel`, logit brut, texte préfixé
+  « titre › chapitre › section »). Modèle non versionné, à télécharger (la DLL se charge malgré Smart App Control) :
+  `mkdir data\models\ms-marco-MiniLM-L-6-v2` puis
+  `curl -L -o data\models\ms-marco-MiniLM-L-6-v2\model.onnx https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/onnx/model.onnx`
+  et `curl -L -o data\models\ms-marco-MiniLM-L-6-v2\tokenizer.json https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/tokenizer.json`.
+  `CrossEncoderSmokeTest` est ignoré si les fichiers manquent.
+- Config : `assistant.retrieval.rerank` (`enabled`, `reorder`, `candidates`), `assistant.retrieval.refusal`
+  (`score: none|cosine|reranker`, `threshold`), `assistant.reranker` (`model-path`, `tokenizer-path`, `max-length`).
+  Variables : `RETRIEVAL_RERANK`, `RETRIEVAL_RERANK_REORDER`, `RETRIEVAL_RERANK_CANDIDATES`,
+  `RETRIEVAL_REFUSAL_SCORE`, `RETRIEVAL_REFUSAL_THRESHOLD`. Refus `reranker` sans reranker actif = erreur au démarrage.
+- `reorder: true` = 20 candidats reclassés avant dédoublonnage/MMR ; `false` = ordre gardé, seuls les k passages
+  finaux sont notés (score pour le refus). `SearchResult.rerankScore` (NaN sans reranker). `RefusalPolicy` :
+  liste vide si le meilleur score est sous le seuil (`RetrievalPipeline.search(q, k)` ; la variante à 3 arguments
+  n'applique pas de refus).
+- Évaluation : `QuestionOutcome.topRerankScore`, meilleur score sur les 5 premiers passages ; `ThresholdAnalysis`
+  (seuil 0 piège, seuil d'erreurs minimales) ; tableau « Seuil de refus » dans `comparison.md`. Réglages
+  `D1-div-rr`, `D1-div-rs`, `E-div`, `E-div-rr`, `E-div-rs` (index `E` = bge-small 120-190).
+- **Défaut retenu (D1-div-rs)** : D1-div + score du reranker sans reclassement + refus si logit < −1,0.
+  Hit@1 89 %, MRR 0,919, 7/7 pièges refusés, 0 vraie question perdue dont la réponse était trouvée, ≈ 0,5 s.
+  Reclassement : −4 questions au rang 1 ; bge-small : pas mieux que MiniLM ; cosinus : Hibernate à 0,024 de la
+  plus faible réponse trouvée. Sans modèle : `RETRIEVAL_RERANK=false`, `RETRIEVAL_REFUSAL_SCORE=cosine`,
+  `RETRIEVAL_REFUSAL_THRESHOLD=0.464`. Le profil `test` désactive reranker et refus.
+- `LoadedIndexInfo.sameMicrosecond` : PostgreSQL arrondit à la microseconde (tronquer ne suffit pas).
+
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
 à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
 
@@ -183,6 +211,7 @@ mvn spring-boot:run
 curl http://localhost:8080/actuator/health
 :: expériences étape 3b (tables PGVector par index)
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D1-div"
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D1-div,D1-div-rr,D1-div-rs,E-div,E-div-rr,E-div-rs"
 
 :: sans Docker : index JSON en mémoire (sans recherche hybride)
 set ASSISTANT_STORE=memory

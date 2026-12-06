@@ -50,6 +50,19 @@ assistant:
       max-per-section: ${RETRIEVAL_MAX_PER_SECTION:2}   # au plus N passages d'une même section (0 : pas de limite)
       mmr-enabled: ${RETRIEVAL_MMR:true}          # Maximal Marginal Relevance
       mmr-lambda: 0.7                             # 1 : pertinence seule ; plus bas : plus de diversité
+    rerank:                                       # cross-encoder ONNX (fichiers : assistant.reranker)
+      enabled: ${RETRIEVAL_RERANK:true}
+      # false (mesuré) : l'ordre de la recherche est gardé, seuls les k passages finaux sont notés, pour le refus.
+      # true : reclassement de `candidates` passages (fait perdre 4 questions au rang 1, +2,3 s par question).
+      reorder: ${RETRIEVAL_RERANK_REORDER:false}
+      candidates: ${RETRIEVAL_RERANK_CANDIDATES:20}   # candidats relus en mode reorder
+    refusal:                                      # aucun passage si le meilleur score est sous le seuil
+      score: ${RETRIEVAL_REFUSAL_SCORE:reranker}  # none, cosine ou reranker (cosine : seuil 0.464 mesuré)
+      threshold: ${RETRIEVAL_REFUSAL_THRESHOLD:-1.0}   # logit du cross-encoder (docs/RESULTS.md)
+  reranker:                                       # téléchargé, non versionné (commande dans CLAUDE.md)
+    model-path: ${RERANKER_MODEL:data/models/ms-marco-MiniLM-L-6-v2/model.onnx}
+    tokenizer-path: ${RERANKER_TOKENIZER:data/models/ms-marco-MiniLM-L-6-v2/tokenizer.json}
+    max-length: 512
   evaluation:
     dataset: eval/questions.json
     output-dir: data/eval

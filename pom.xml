@@ -74,6 +74,17 @@
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
         </dependency>
+        <!-- Pool de connexions : une connexion ouverte par requête faussait la latence -->
+        <dependency>
+            <groupId>com.zaxxer</groupId>
+            <artifactId>HikariCP</artifactId>
+        </dependency>
+
+        <!-- Reranker cross-encoder ONNX (modèle téléchargé dans data/models/, non versionné) -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-onnx-scoring</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.apache.pdfbox</groupId>

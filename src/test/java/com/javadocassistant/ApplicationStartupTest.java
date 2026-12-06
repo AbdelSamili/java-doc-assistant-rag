@@ -34,7 +34,9 @@ class ApplicationStartupTest {
         var pipeline = context.getBean(RetrievalPipeline.class);
 
         assertThat(properties.retrieval().hybrid().enabled()).isFalse();
+        assertThat(properties.retrieval().rerank().enabled()).isFalse(); // désactivé par le profil test
         assertThat(pipeline.describe()).isEqualTo("vectorielle → max 2/section → MMR λ=0.70");
+        assertThat(pipeline.describeRefusal()).isEqualTo("aucun refus");
     }
 
     @Test

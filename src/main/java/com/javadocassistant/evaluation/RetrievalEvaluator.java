@@ -15,6 +15,8 @@ public final class RetrievalEvaluator {
     /** Profondeur de recherche : MRR@10, Hit@1/3/5. */
     public static final int DEPTH = 10;
     private static final int KEPT_RESULTS = 5;
+    /** Passages sur lesquels porte le meilleur score (seuil de refus) : le k par défaut de l'application. */
+    static final int BEST_SCORE_DEPTH = 5;
 
     private final AnswerMatcher matcher = new AnswerMatcher();
     private final BiFunction<String, Integer, List<SearchResult>> search;
@@ -54,8 +56,13 @@ public final class RetrievalEvaluator {
         var top = results.stream().limit(KEPT_RESULTS)
                 .map(result -> String.format(Locale.ROOT, "%.3f %s", result.score(), result.source().citation()))
                 .toList();
-        double topScore = results.isEmpty() ? Double.NaN : results.getFirst().score();
+        // Meilleur score des passages qu'aurait l'application (k = 5) : c'est sur eux que porte le refus.
+        // Le 1er n'est pas forcément le plus proche après reranking ou MMR.
+        var answered = results.stream().limit(BEST_SCORE_DEPTH).toList();
+        double topScore = answered.stream().mapToDouble(SearchResult::score).max().orElse(Double.NaN);
+        double topRerankScore = answered.stream().filter(SearchResult::hasRerankScore)
+                .mapToDouble(SearchResult::rerankScore).max().orElse(Double.NaN);
         return new QuestionOutcome(question.id(), question.category(), question.primarySourceType(),
-                question.primarySource(), question.offTopic(), rank, topScore, firstCorrectScore, top, latencyMillis);
+                question.primarySource(), question.offTopic(), rank, topScore, topRerankScore, firstCorrectScore, top, latencyMillis);
     }
 }

@@ -1,6 +1,7 @@
 package com.javadocassistant.store;
 
 import com.javadocassistant.ingestion.index.IndexManifest;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
@@ -23,11 +24,18 @@ public record LoadedIndexInfo(String embeddingModel, int dimension, int chunkCou
         return embeddingModel.equals(manifest.embeddingModel())
                 && dimension == manifest.embeddingDimension()
                 && chunkCount == manifest.chunkCount()
-                && Objects.equals(toMicros(indexCreatedAt), toMicros(manifest.createdAt()));
+                && sameMicrosecond(indexCreatedAt, manifest.createdAt());
     }
 
-    /** PostgreSQL garde les dates à la microseconde, le manifeste à la nanoseconde. */
-    private static Instant toMicros(Instant instant) {
-        return instant == null ? null : instant.truncatedTo(ChronoUnit.MICROS);
+    /**
+     * PostgreSQL garde les dates à la microseconde (en arrondissant), le manifeste à la nanoseconde : deux dates
+     * à moins d'une microseconde l'une de l'autre sont la même construction. Tronquer des deux côtés ne suffit
+     * pas (…789 ns est arrondi à …790 µs par PostgreSQL mais tronqué à …789 µs côté Java).
+     */
+    static boolean sameMicrosecond(Instant stored, Instant manifest) {
+        if (stored == null || manifest == null) {
+            return stored == manifest;
+        }
+        return Duration.between(stored, manifest).abs().compareTo(Duration.of(1, ChronoUnit.MICROS)) < 0;
     }
 }

@@ -54,6 +54,21 @@ public record EvaluationResult(List<QuestionOutcome> outcomes) {
         return outcomes.stream().filter(QuestionOutcome::offTopic).map(QuestionOutcome::topScore).toList();
     }
 
+    /** Meilleur score du reranker des questions avec réponse (NaN sans reranker). */
+    public List<Double> answerableTopRerankScores() {
+        return outcomes.stream().filter(outcome -> !outcome.offTopic()).map(QuestionOutcome::topRerankScore).toList();
+    }
+
+    /** Meilleur score du reranker des questions hors sujet. */
+    public List<Double> offTopicTopRerankScores() {
+        return outcomes.stream().filter(QuestionOutcome::offTopic).map(QuestionOutcome::topRerankScore).toList();
+    }
+
+    /** Vrai si les scores du reranker sont présents. */
+    public boolean hasRerankScores() {
+        return outcomes.stream().anyMatch(outcome -> !Double.isNaN(outcome.topRerankScore()));
+    }
+
     /** Latence moyenne et médiane par question (toutes les questions, hors sujet comprises). */
     public Latency latency() {
         var values = outcomes.stream().mapToDouble(QuestionOutcome::latencyMillis).sorted().toArray();

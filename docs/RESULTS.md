@@ -314,3 +314,229 @@ assistant:
 Chaque étape s'active ou se désactive par configuration. La table principale `java_chunks` a été
 rechargée avec l'index v4 (4 314 chunks). Le contrôle `store-check` donne 5/5 questions avec le même
 top 5 en mémoire et dans PGVector.
+
+# Étape 3b, partie 2 : pool de connexions, reranker, réglage E, seuil de refus
+
+Mesures du 2026-12-06, PGVector avec pool de connexions, même jeu de 52 questions, top 10 sans seuil.
+Point de départ : D1-div (style guide sans fusion, recherche vectorielle, au plus 2 passages par section,
+MMR λ = 0,7).
+
+```bat
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D1-div,D1-div-rr,D1-div-rs,E-div,E-div-rr,E-div-rs"
+```
+
+Rappel : une question vaut 2,2 points sur 45, et 20 points sur les 5 paraphrasées. **Un écart de 1 ou 2
+questions n'est pas significatif.**
+
+## 1. Pool de connexions (HikariCP)
+
+`PgVectorStoreFactory.dataSource` renvoie maintenant un pool HikariCP (au plus 4 connexions). Il est
+partagé par toutes les tables d'une même base : recherche vectorielle, plein texte, chargeur et tables
+d'expérience. Le contrôle de démarrage garde une connexion sans pool, pour que le message d'erreur
+PostgreSQL d'origine reste visible.
+
+| Réglage | Latence avant (connexion par requête) | Latence avec pool |
+|---|---|---|
+| D | 113 ms | 76 ms |
+| D1-div | 114 ms | 80 ms |
+
+Les 35 ms gagnées étaient l'ouverture de la connexion. Le reste se partage entre l'embedding de la question
+et le parcours exact des 4 314 vecteurs.
+
+## 2. Reranker cross-encoder (ms-marco-MiniLM-L-6-v2, ONNX)
+
+- Le modèle est téléchargé dans `data/models/` (91 Mo, non versionné). `CrossEncoderReranker` lit la question
+  et chaque passage précédé de son chemin « titre › chapitre › section » ; le score est le logit brut du
+  modèle.
+- **La DLL ONNX Runtime se charge malgré Smart App Control** : `CrossEncoderSmokeTest` s'exécute et passe.
+- Deux modes sont mesurés :
+  - **reclassement** (`-rr`) : 20 candidats vectoriels → reranker → dédoublonnage et MMR → top k ;
+  - **score seul** (`-rs`) : l'ordre de D1-div est gardé, et seuls les passages finaux reçoivent un score
+    du reranker, qui sert au refus.
+
+## 3. Réglage E : bge-small-en-v1.5 avec des chunks de 120-190 mots
+
+L'index E a les mêmes chunks que D1 (4 314) ; seul le modèle d'embedding change. L'indexation prend
+240 s, contre environ 45 s avec MiniLM.
+
+## 4. Résultats
+
+| Réglage | Recherche | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Latence moy. |
+|---|---|---|---|---|---|---|
+| **D1-div** | MiniLM, max 2/section, MMR | **89 %** | **96 %** | 96 % | **0,919** | 80 ms |
+| D1-div-rr | + reranker (reclassement de 20) | 80 % | 91 % | 96 % | 0,859 | 2 369 ms |
+| **D1-div-rs** | + reranker (score seul) | **89 %** | **96 %** | 96 % | **0,919** | 934 ms (10 passages notés) |
+| E-div | bge-small, max 2/section, MMR | 84 % | 91 % | 96 % | 0,890 | 82 ms |
+| E-div-rr | + reranker (reclassement de 20) | 80 % | 93 % | **98 %** | 0,874 | 2 652 ms |
+| E-div-rs | + reranker (score seul) | 84 % | 91 % | 96 % | 0,890 | 1 097 ms |
+
+En mode score seul, l'évaluation note les 10 passages du top 10. L'application n'en note que k = 5 : le
+coût du reranker y est donc environ deux fois moindre, soit environ 0,5 s par question (estimation, non
+mesurée à part).
+
+### Par type de source (Hit@1 / Hit@3 / Hit@5 / MRR)
+
+| Type | n | D1-div | D1-div-rr | E-div | E-div-rr |
+|---|---|---|---|---|---|
+| book | 35 | 89 % / 94 % / 94 % / 0,91 | 83 % / 94 % / 94 % / 0,88 | 83 % / 91 % / 94 % / 0,88 | 83 % / 97 % / 97 % / 0,90 |
+| official-doc | 5 | 100 % / 100 % / 100 % / 1,00 | 80 % / 80 % / 100 % / 0,85 | 100 % / 100 % / 100 % / 1,00 | 80 % / 80 % / 100 % / 0,85 |
+| style-guide | 5 | 80 % / 100 % / 100 % / 0,90 | 60 % / 80 % / 100 % / 0,72 | 80 % / 80 % / 100 % / 0,84 | 60 % / 80 % / 100 % / 0,75 |
+
+Les réglages `-rs` ont exactement les chiffres de leur base (même ordre des passages).
+
+### Paraphrasées (Hit@1 / Hit@3 / Hit@5 / MRR, et rang par question)
+
+| Réglage | Groupe (n = 5) | para-01 | para-02 | para-03 | para-04 | para-05 |
+|---|---|---|---|---|---|---|
+| D1-div | 40 % / 60 % / 60 % / 0,47 | 3 | 1 | – | 1 | – |
+| D1-div-rr | 40 % / 60 % / 60 % / 0,50 | 2 | 1 | – | 1 | – |
+| E-div | 40 % / 40 % / 60 % / 0,47 | 1 | 5 | – | 1 | 6 |
+| E-div-rr | 40 % / 80 % / 80 % / 0,60 | 2 | 1 | **2** | 1 | – |
+
+E-div-rr est le seul réglage qui trouve para-03 (« méthode de 200 lignes »), au rang 2. C'est une seule
+question, donc **non significatif**. Le reranker aide ici un peu, mais rien ne change de catégorie.
+
+### Analyse
+
+**Le reranker en reclassement dégrade le classement.** Il fait perdre 4 questions au rang 1 avec MiniLM
+(89 % → 80 %, MRR 0,919 → 0,859) et 2 avec bge, pour environ +2,3 s par question. Les échecs sont
+parlants :
+- jbg-03 et jbg-06 cèdent la 1re place à des chunks « Appendix A: Answers to Self Tests », des corrigés
+  au format question-réponse, très proches de la forme d'une question ;
+- sg-04 (constantes) passe derrière la règle voisine 5.2.7 (variables locales) ;
+- dj-03 passe derrière l'introduction du même tutoriel.
+
+Le cross-encoder ms-marco est entraîné sur des requêtes web et juge bien « ce passage parle de la
+question ». Il départage mal deux passages voisins du même sujet, alors que le jeu en attend un précis.
+Le Hit@5 reste stable (96-98 %) : le bon passage reste dans le top 5, seul l'ordre est moins bon.
+
+**bge-small n'aide pas à taille de chunks égale.** E-div fait moins bien que D1-div : Hit@1 84 % contre
+89 % et MRR 0,890 contre 0,919, soit 2 questions au rang 1 (non significatif). Ce réglage coûte en plus
+5 fois plus de temps d'indexation. L'avantage de C à l'étape 3a (Hit@5 96 %) venait donc surtout de ses
+chunks plus longs avec chevauchement, pas du modèle. Le plafond reste le même pour les deux modèles :
+une question qui n'emploie pas les mots du passage n'est pas retrouvée.
+
+## 5. Seuil de refus
+
+Meilleur score des 5 premiers passages (ceux que l'application renverrait) pour chaque question. Questions
+« trouvées » : un passage correct figure dans le top 10. Pour un seuil donné, « perdues » compte les vraies
+questions refusées et « pièges acceptés » les hors sujet qui passent.
+
+| Réglage | Score | Plus faible réponse trouvée | Piège le plus fort | Écart | Écart / IQR des vraies questions |
+|---|---|---|---|---|---|
+| D1-div | cosinus | 0,476 (hfdp-03) | 0,451 (off-07 Hibernate) | **+0,024** | 0,15 |
+| D1-div-rs | **reranker** | 1,15 (sg-03) | −3,38 (off-07 Hibernate) | **+4,53** | **1,15** |
+| E-div | cosinus | 0,719 (para-02) | 0,740 (off-07 Hibernate) | **−0,021** (chevauchement) | −0,28 |
+| E-div-rs | reranker | 0,85 (para-05) | −3,38 (off-07 Hibernate) | +4,23 | 1,06 |
+
+Les pièges qui posent problème :
+
+| Piège | Cosinus D1-div | Reranker D1-div-rs | Cosinus E-div | Reranker E-div-rs |
+|---|---|---|---|---|
+| off-07 Hibernate LazyInitializationException | 0,451 (le plus fort) | −3,38 (le plus fort) | 0,740 (le plus fort) | −3,38 |
+| off-04 window function PostgreSQL | 0,412 | −3,66 | 0,693 | −3,66 |
+| off-06 datasource Spring Boot | 0,331 | −4,26 | 0,641 | −8,38 |
+| les 4 autres (pain, football, Kubernetes, Australie) | ≤ 0,339 | ≤ −8,7 | ≤ 0,618 | ≤ −9,2 |
+
+Effet des seuils proposés :
+
+| Score et seuil | Vraies questions perdues | dont réponse trouvée | Pièges acceptés |
+|---|---|---|---|
+| cosinus 0,45 (étape 3a) | 1 (para-03) | 0 | **1** (Hibernate 0,451) |
+| cosinus 0,464 (milieu entre Hibernate et la réponse suivante) | 1 (para-03) | 0 | 0 |
+| **reranker −1,0** | 2 (para-03, para-05) | **0** | **0** |
+| cosinus bge 0,745 (aucun piège) | 5 | 4 | 0 |
+
+**Le score le plus fiable est celui du reranker.** Les deux scores séparent les 52 questions de ce jeu,
+mais pas avec la même sécurité :
+- **Cosinus** : Hibernate (0,451) n'est qu'à 0,024 de la plus faible réponse trouvée, soit 0,15 fois l'IQR
+  des vraies questions. Une question Java hors corpus un peu plus proche passerait, ou une vraie question
+  un peu moins bien formulée serait refusée.
+- **Reranker** : les 43 questions dont la réponse est trouvée ont toutes un score positif (au moins 1,15).
+  Les 7 pièges sont tous sous −3,3. L'écart de 4,5 logits dépasse l'IQR des vraies questions.
+
+Les pièges Java hors corpus, Hibernate et Spring Boot, sont justement ceux où le cosinus est fragile : ils
+partagent le vocabulaire (« lazy initialization », « configure », « exception ») sans traiter le sujet.
+Le cross-encoder lit la question et le passage ensemble et voit que le passage ne répond pas.
+
+**Seuil retenu : logit −1,0 du reranker.**
+- Tout seuil entre −3,3 et 1,1 donne le même résultat sur ce jeu. −1,0 est proche du milieu de cet
+  intervalle, arrondi pour ne pas coller au jeu.
+- Il écarte les 7 pièges et ne refuse que para-03 et para-05, dont la réponse n'était de toute façon pas
+  dans le top 10. Le refus vaut mieux pour elles qu'une réponse bâtie sur des passages sans rapport.
+- Avec bge (E-div), le cosinus ne sépare plus du tout : écarter Hibernate ferait perdre 5 vraies questions.
+  C'est une raison de plus de garder MiniLM.
+
+Limite : 7 pièges, c'est peu. La marge observée est nette, mais il faudrait un jeu de questions hors sujet
+plus large (en particulier Java EE, Spring, Hibernate, Maven) pour confirmer le seuil.
+
+## Pipeline final par défaut
+
+**D1-div-rs** : style guide sans fusion, recherche vectorielle MiniLM, au plus 2 passages par section, MMR
+λ = 0,7, score du reranker sur les passages finaux, refus si ce score est sous −1,0. Le classement reste
+celui de D1-div (Hit@1 89 %, MRR 0,919). La latence passe d'environ 80 ms à environ 0,5 s par question,
+ce qui reste faible devant l'appel au LLM de l'étape 4.
+
+```yaml
+assistant:
+  ingestion: { merge-style-guide-sections: false }
+  retrieval:
+    hybrid:    { enabled: false }                                  # RETRIEVAL_HYBRID
+    diversity: { max-per-section: 2, mmr-enabled: true, mmr-lambda: 0.7 }
+    rerank:    { enabled: true, reorder: false, candidates: 20 }   # RETRIEVAL_RERANK, RETRIEVAL_RERANK_REORDER
+    refusal:   { score: reranker, threshold: -1.0 }                # RETRIEVAL_REFUSAL_SCORE, RETRIEVAL_REFUSAL_THRESHOLD
+  reranker: { model-path: data/models/ms-marco-MiniLM-L-6-v2/model.onnx, tokenizer-path: ..., max-length: 512 }
+```
+
+Sans le modèle téléchargé : `set RETRIEVAL_RERANK=false` et `set RETRIEVAL_REFUSAL_SCORE=cosine` avec
+`set RETRIEVAL_REFUSAL_THRESHOLD=0.464`. Les tests désactivent le reranker (profil `test`). En console,
+les pièges Hibernate et Spring Boot ne renvoient plus aucun passage.
+
+# Synthèse de l'étape 3 (recherche)
+
+| Réglage | Ce qui change | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Latence |
+|---|---|---|---|---|---|---|
+| A | 300-500 mots, 15 % de chevauchement, MiniLM | 76 % | 89 % | 91 % | 0,820 | – |
+| B | 120-190 mots, 15 % | 78 % | 89 % | 93 % | 0,844 | – |
+| C | 250-380 mots, 15 %, bge-small | 80 % | 93 % | 96 % | 0,865 | – |
+| D | 120-190 mots, sans chevauchement, MiniLM | 84 % | 93 % | 93 % | 0,885 | 76 ms |
+| D1 | + style guide sans fusion | **89 %** | **96 %** | 96 % | **0,922** | 76 ms |
+| D2 | + hybride RRF | 82 % | 93 % | 93 % | 0,863 | 167 ms* |
+| D3 | + hybride, dédoublonnage, MMR | 82 % | 91 % | 93 % | 0,865 | 171 ms* |
+| D1-div | D1 + dédoublonnage + MMR | 89 % | 96 % | 96 % | 0,919 | 80 ms |
+| D1-div-rr | + reranker (reclassement) | 80 % | 91 % | 96 % | 0,859 | 2 369 ms |
+| E-div | comme D1-div, bge-small | 84 % | 91 % | 96 % | 0,890 | 82 ms |
+| E-div-rr | E-div + reranker (reclassement) | 80 % | 93 % | 98 % | 0,874 | 2 652 ms |
+| **Final (D1-div-rs)** | D1-div + score du reranker pour le refus | **89 %** | **96 %** | 96 % | 0,919 | ≈ 0,5 s |
+
+\* mesuré avant le pool de connexions (environ 35 ms de plus que les autres lignes). A, B, C : mesurés en
+mémoire à l'étape 3a, sans mesure de latence.
+
+**Ce qui a aidé :**
+- **Chunks courts, sans chevauchement** (A → D : Hit@1 76 % → 84 %). Avec des chunks de 120-190 mots, le
+  texte tient à peu près dans les 256 tokens de MiniLM. Le chevauchement répétait des passages presque
+  identiques qui prenaient plusieurs places du top 5.
+- **Une règle du style guide = un chunk** (D → D1 : 2 questions visées corrigées, style guide 40 % → 80 % en
+  Hit@1). La fusion des sections courtes mélangeait plusieurs règles dans un même vecteur.
+- **Dédoublonnage + MMR** : sans effet sur Hit@k et le MRR, mais il donne un top 5 plus varié (4,15 sections
+  distinctes au lieu de 3,63), plus utile à la génération.
+- **Score du reranker pour le refus** : il écarte les 7 pièges avec une marge 30 fois plus large que le
+  cosinus, sans toucher au classement.
+- **Pool de connexions** : −35 ms par question, sans effet sur la qualité.
+
+**Ce qui n'a pas aidé :**
+- **Recherche hybride RRF** (−3 questions au rang 1) : le plein texte remonte des passages qui répètent les
+  mots de la question. RRF lui donne autant de poids qu'au sens, alors que le jeu est déjà écrit avec le
+  vocabulaire des titres, que la recherche vectorielle capte.
+- **Reranker en reclassement** (−4 questions au rang 1, +2,3 s) : il préfère les corrigés au format
+  question-réponse et départage mal deux passages voisins.
+- **bge-small** (C, E) : à chunks égaux, il ne fait pas mieux que MiniLM, coûte 5 fois plus à l'indexation,
+  et ses scores cosinus compressés séparent mal les pièges.
+
+**Ce qui reste difficile :** les questions paraphrasées (Hit@5 60 % partout, 80 % au mieux avec E-div-rr,
+non significatif). Aucune technique de recherche testée ne relie « méthode de 200 lignes » à « fonctions
+courtes », ou « empêcher la modification d'un objet » à « immuabilité ». La piste suivante est côté LLM,
+à l'étape 4 : reformuler la question (requêtes multiples, HyDE) avant la recherche.
+
+**Limites :** jeu de 45 questions avec réponse et 7 pièges, écrit par une seule personne. Les écarts de 1 ou
+2 questions ne sont pas significatifs, et les seuils ont été choisis sur ce même jeu.

@@ -26,4 +26,15 @@ class LoadedIndexInfoTest {
         assertThat(new LoadedIndexInfo(model, 384, 3, BUILT, Instant.now()).matches(manifest)).isFalse();
         assertThat(new LoadedIndexInfo("other-model", 384, 4, BUILT, Instant.now()).matches(manifest)).isFalse();
     }
+
+    @Test
+    void datesRoundedByPostgresqlStillMatchTheManifest() {
+        var manifest = Instant.parse("2026-12-06T16:00:00.123456789Z");
+        var roundedByPostgresql = Instant.parse("2026-12-06T16:00:00.123457Z");
+
+        assertThat(LoadedIndexInfo.sameMicrosecond(roundedByPostgresql, manifest)).isTrue();
+        assertThat(LoadedIndexInfo.sameMicrosecond(manifest.plusMillis(1), manifest)).isFalse();
+        assertThat(LoadedIndexInfo.sameMicrosecond(null, null)).isTrue();
+        assertThat(LoadedIndexInfo.sameMicrosecond(null, manifest)).isFalse();
+    }
 }

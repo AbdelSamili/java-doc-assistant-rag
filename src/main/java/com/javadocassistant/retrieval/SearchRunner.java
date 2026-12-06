@@ -44,9 +44,14 @@ class SearchRunner implements ApplicationRunner {
         long millis = (System.nanoTime() - start) / 1_000_000;
 
         out.printf("%nQuestion : %s%n%d résultat(s) en %d ms%n", question, results.size(), millis);
+        if (results.isEmpty()) {
+            out.println("Aucun passage assez proche : la question semble sortir des sources (seuil de refus).");
+        }
         for (int i = 0; i < results.size(); i++) {
             var result = results.get(i);
-            out.printf("%n#%d  score %.3f  [%s]  %s%n", i + 1, result.score(), result.source().sourceType(), result.id());
+            var rerank = result.hasRerankScore() ? "  reranker %.2f".formatted(result.rerankScore()) : "";
+            out.printf("%n#%d  score %.3f%s  [%s]  %s%n", i + 1, result.score(), rerank, result.source().sourceType(),
+                    result.id());
             out.printf("    %s%n", result.source().citation());
             out.printf("    %s%n", preview(result.text()));
         }
