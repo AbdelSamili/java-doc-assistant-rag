@@ -9,8 +9,8 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 4. erreurs à éviter et cas où il ne faut pas l'utiliser ;
 5. sources citées (livre + chapitre + page, ou URL).
 
-> État actuel : **squelette du projet**. L'application démarre, mais la logique RAG
-> (ingestion, recherche, génération) n'est pas encore codée.
+> État actuel : **ingestion et indexation faites** (étape 2). La recherche et la génération
+> restent à coder.
 
 ## Stack
 
@@ -43,7 +43,8 @@ Sources libres à télécharger vous-même :
 | `data/raw/devjava/app/pages/learn/` | Tutoriels dev.java (dépôt GitHub `java/devjava-content`) | UPL |
 
 Remarque : un PDF dont les polices n'ont pas de table Unicode donne un texte illisible à
-l'extraction. Ces pages devront passer par un OCR.
+l'extraction. Pour l'instant ces pages sont **écartées et comptées** (pas d'OCR) : c'est le cas
+de la majorité des pages de *Head First Java*.
 
 ## Configuration
 
@@ -56,6 +57,9 @@ Toute la configuration passe par des variables d'environnement (voir `src/main/r
 | `GEMINI_MODEL` | Modèle Gemini utilisé | `gemini-2.5-flash` |
 | `INDEX_PATH` | Fichier de l'index vectoriel | `data/index/embeddings.json` |
 | `CORPUS_PATH` | Dossier du corpus | `data/raw` |
+| `CHUNK_MIN_WORDS` / `CHUNK_MAX_WORDS` | Taille visée des chunks (mots) | `300` / `500` |
+| `CHUNK_OVERLAP_RATIO` | Chevauchement entre chunks consécutifs d'une section | `0.15` |
+| `MAX_UNREADABLE_RATIO` | Part de caractères illisibles au-delà de laquelle une page PDF est écartée | `0.10` |
 
 Le quota gratuit de Gemini est très limité : utilisez `LLM_PROVIDER=mock` pendant le développement.
 
@@ -78,11 +82,70 @@ set GEMINI_API_KEY=votre_cle
 mvn spring-boot:run
 ```
 
+## Ingestion et indexation
+
+L'ingestion lit le corpus, le nettoie, le découpe et construit l'index vectoriel local.
+Elle se lance seule, avec le profil Spring `ingest` (pas de serveur web) :
+
+```bat
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest
+
+:: forcer la reconstruction même si rien n'a changé
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest -Dspring-boot.run.arguments=--assistant.ingestion.force-rebuild=true
+
+:: comparer un autre réglage de découpage (l'index est reconstruit car le manifeste change)
+set CHUNK_MIN_WORDS=200
+set CHUNK_MAX_WORDS=350
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest
+```
+
+Astuce : `chcp 65001` avant la commande pour afficher correctement les accents dans cmd.
+
+### Étapes
+
+1. **Lecture** des sources, chacune avec un type :
+   - livres PDF (`book`, PDFBox) : texte page par page, numéro de page **imprimé**
+     (étiquettes de page du PDF, sinon décalage déduit des en-têtes, sinon numéro physique) ;
+   - tutoriels dev.java (`official-doc`, Markdown) : en-tête YAML et balises du site retirés,
+     URL publique `https://dev.java/<slug>/#<ancre>` (chemin sans préfixes numériques à défaut de slug) ;
+   - Google Java Style Guide (`style-guide`, jsoup) : une section par titre, avec son URL et son ancre.
+2. **Nettoyage des PDF** : en-têtes et pieds de page répétés, numéros de page seuls, mots coupés
+   par une césure recollés. Chaque page reçoit un score de lisibilité (part de caractères de contrôle,
+   de remplacement ou de zone privée) ; au-dessus du seuil, elle est écartée et comptée.
+3. **Découpage selon la structure** : les signets donnent le chapitre et la section de chaque page ;
+   on découpe d'abord par section, puis en chunks de 300 à 500 mots avec ~15 % de chevauchement
+   (phrases entières) entre chunks consécutifs d'une même section. Un **bloc de code n'est jamais
+   coupé** (police à chasse fixe dans les PDF, ``` en Markdown, `<pre>` en HTML).
+4. **Métadonnées** de chaque chunk : `source_type`, `source_id`, `title`, `chapter`, `section`,
+   `page_start`/`page_end` (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code`,
+   `chunk_index`, `word_count`.
+5. **Embeddings** locaux all-MiniLM-L6-v2 par lots, avec progression. Le texte embarqué est préfixé
+   par « titre › chapitre › section » pour donner du contexte au passage.
+
+### Fichiers produits (`data/index/`, jamais versionné)
+
+| Fichier | Contenu |
+|---|---|
+| `embeddings.json` | index vectoriel (`InMemoryEmbeddingStore` sérialisé) |
+| `manifest.json` | modèle, paramètres de découpage, seuil, SHA-256 de chaque source, date, nombre de chunks |
+| `chunks.jsonl` | un chunk par ligne (métadonnées + texte), pour inspecter le découpage |
+| `ingestion-report.txt` | dernier résumé par source |
+
+Si le manifeste correspond aux sources et aux paramètres actuels, l'ingestion ne refait rien.
+
+Limite connue : all-MiniLM-L6-v2 a été entraîné sur des textes courts (256 tokens) ; un chunk de
+500 mots en fait environ 650. LangChain4j découpe et moyenne les textes longs, mais la taille des
+chunks reste un réglage à comparer lors de l'évaluation du retrieval.
+
 ## Structure
 
 ```
 src/main/java/com/javadocassistant/
-  ingestion/   lecture PDF / HTML / Markdown, découpage, métadonnées de source
+  ingestion/   lecture PDF / HTML / Markdown, nettoyage, découpage, index et manifeste
+    pdf/ markdown/ html/   un lecteur par type de source
+    chunking/              découpage structuré (taille, chevauchement, code entier)
+    index/                 embeddings par lots, manifeste, chunks.jsonl
+    report/                résumé par source
   retrieval/   embeddings, index vectoriel, recherche
   generation/  prompt en 5 sections, client LLM (gemini | mock)
   service/     orchestration question → réponse

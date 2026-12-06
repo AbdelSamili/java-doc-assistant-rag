@@ -31,7 +31,7 @@ LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plu
 | Source | Détails |
 |---|---|
 | `books/java-beginners-guide.pdf` | 729 p., texte OK, signets (27 / 450) |
-| `books/head-first-java.pdf` | 722 p., signets (27 / 449), **polices sans table Unicode : ~35 % de caractères illisibles → OCR ciblé des pages concernées** |
+| `books/head-first-java.pdf` | 722 p., signets (27 / 449), **polices sans table Unicode : ~33 % de caractères illisibles, 524 pages écartées (OCR possible plus tard)** |
 | `books/head-first-design-patterns.pdf` | 672 p., texte OK, signets (20 / 379) |
 | `books/effective-java.pdf` | 413 p., texte OK, signets (22 / 136) |
 | `books/clean-code.pdf` | 462 p., texte OK, signets (27 / 384) |
@@ -43,13 +43,43 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 ## Étapes prévues
 
 0. Socle : outils, inventaire du corpus, squelette Maven, git (**fait**)
-1. Ingestion : PDF (PDFBox, chapitres via les signets, numéro de page), HTML (sections du style guide), Markdown dev.java (URL) ; détecter le texte illisible et prévoir l'OCR
-2. Indexation : découpage, embeddings locaux, sauvegarde/chargement de l'index JSON
+1. Ingestion : PDF (PDFBox, chapitres via les signets, numéro de page), HTML (sections du style guide), Markdown dev.java (URL) ; détecter le texte illisible (**fait**, option A : pages illisibles écartées, pas d'OCR)
+2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait** ; le chargement côté retrieval reste à faire à l'étape 3)
 3. Retrieval : recherche top-k, filtrage par score, métadonnées de source
 4. Génération : prompt en 5 sections, client Gemini et client mock
 5. API REST (`api/`) + service d'orchestration
 6. Frontend React + Vite dans `frontend/`
 7. Évaluation : jeu de questions, qualité des sources citées
+
+## Ingestion (étape 2)
+
+Lancement : `mvn spring-boot:run -Dspring-boot.run.profiles=ingest` (profil sans serveur web ;
+`--assistant.ingestion.force-rebuild=true` pour forcer). Ne reconstruit rien si `manifest.json`
+correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-256 des sources).
+**Incrémenter `IngestionService.PIPELINE_VERSION`** quand le traitement des sources change.
+
+- `ingestion/pdf/` : `LayoutAwareTextStripper` (lignes + police à chasse fixe = code),
+  `PageQualityAnalyzer` (seuil `max-unreadable-ratio`, défaut 0,10), `HeaderFooterRemover`
+  (lignes répétées en haut/bas de page, numéros seuls, lignes courtes portant le numéro imprimé),
+  `PageNumberResolver` (étiquettes PDF, sinon décalage déduit des en-têtes : Clean Code n'a pas
+  d'étiquettes), `OutlineResolver` (chapitre = signet de niveau 0, section = signet le plus profond,
+  coupure à la ligne du titre si retrouvée), `HyphenationJoiner`, `PdfBookReader`.
+- `ingestion/markdown/DevJavaMarkdownReader`, `ingestion/html/StyleGuideHtmlReader`
+  (ancre historique `s3.3.1-…` préférée à l'id du titre).
+- `ingestion/chunking/StructuredChunker` : par section, 300–500 mots, ~15 % de chevauchement en
+  phrases entières, bloc de code jamais coupé ; le texte embarqué est préfixé « titre › chapitre › section ».
+- `ingestion/index/` : `EmbeddingIndexer` (lots de 64), `ManifestStore`, `ChunksJsonlWriter`.
+- Sorties : `data/index/{embeddings.json, manifest.json, chunks.jsonl, ingestion-report.txt}`.
+- Métadonnées : `source_type`, `source_id`, `title`, `chapter`, `section`, `page_start`/`page_end`
+  (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code` (texte "true"/"false"), `chunk_index`, `word_count`.
+
+Résultat du 2026-12-06 (≈ 60 s, 2 619 chunks) : Head First Java 198 pages gardées / 524 écartées
+(police du texte courant sans table Unicode, ~91 % de ses glyphes illisibles), les 4 autres livres
+0 page écartée ; Clean Code et le style guide ont beaucoup de petites sections, donc des chunks courts.
+Head First Design Patterns : mise en page riche, le code des encadrés étroits sort haché.
+
+Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
+à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
 
 ## Conventions
 
@@ -69,6 +99,7 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 
 ```bat
 mvn clean verify
+mvn spring-boot:run -Dspring-boot.run.profiles=ingest
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health

@@ -12,6 +12,10 @@ import org.springframework.context.annotation.Lazy;
 @Configuration
 public class EmbeddingConfig {
 
+    /** Nom enregistré dans le manifeste de l'index : changer de modèle impose de reconstruire l'index. */
+    public static final String MODEL_NAME = "all-MiniLM-L6-v2 (ONNX quantifié)";
+    public static final int DIMENSION = 384;
+
     @Bean
     @Lazy
     public EmbeddingModel embeddingModel() {

@@ -21,3 +21,16 @@ assistant:
     path: ${INDEX_PATH:data/index/embeddings.json}
   corpus:
     path: ${CORPUS_PATH:data/raw}
+  ingestion:
+    chunk-min-words: ${CHUNK_MIN_WORDS:300}
+    chunk-max-words: ${CHUNK_MAX_WORDS:500}
+    overlap-ratio: ${CHUNK_OVERLAP_RATIO:0.15}
+    max-unreadable-ratio: ${MAX_UNREADABLE_RATIO:0.10}   # au-dessus, la page PDF est écartée (pas d'OCR)
+    embedding-batch-size: 64
+    force-rebuild: false
+    book-titles:
+      "[java-beginners-guide]": "Java: A Beginner's Guide"
+      "[head-first-java]": "Head First Java"
+      "[head-first-design-patterns]": "Head First Design Patterns"
+      "[effective-java]": "Effective Java"
+      "[clean-code]": "Clean Code"
