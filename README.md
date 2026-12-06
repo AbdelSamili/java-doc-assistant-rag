@@ -9,8 +9,8 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 4. erreurs à éviter et cas où il ne faut pas l'utiliser ;
 5. sources citées (livre + chapitre + page, ou URL).
 
-> État actuel : **ingestion, indexation (index JSON ou PGVector) et recherche vectorielle faites**
-> (étapes 2, 2b, 3a). La recherche hybride et la génération restent à coder.
+> État actuel : **ingestion, indexation (index JSON ou PGVector), recherche (étapes 2 à 3b) et
+> génération en console (étape 4 : Gemini, Groq ou mock) faites**. L'API REST et l'interface restent à coder.
 
 ## Stack
 
@@ -20,7 +20,7 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 - Index vectoriel : PostgreSQL + pgvector via Docker (`assistant.store=pgvector`, **défaut**), chargé
   depuis l'index `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/` ; l'index JSON en
   mémoire (`assistant.store=memory`) reste disponible sans Docker et sert aux tests
-- Génération : Google Gemini (ou un mode `mock` hors ligne)
+- Génération : Google Gemini ou Groq (adresse compatible OpenAI), ou un mode `mock` hors ligne
 - Interface : React + Vite (dossier `frontend/`, à venir)
 
 ## Corpus : fournissez vos propres fichiers
@@ -64,9 +64,14 @@ Toute la configuration passe par des variables d'environnement (voir `src/main/r
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `LLM_PROVIDER` | `mock` (développement, aucun appel réseau) ou `gemini` | `mock` |
+| `LLM_PROVIDER` | `mock` (développement, aucun appel réseau), `gemini` ou `groq` ; casse indifférente | `mock` |
 | `GEMINI_API_KEY` | Clé API Gemini, **jamais dans le code ni dans git** | vide |
-| `GEMINI_MODEL` | Modèle Gemini utilisé | `gemini-2.5-flash` |
+| `GEMINI_MODEL` | Modèle Gemini utilisé | `gemini-3.8-flash` |
+| `GEMINI_THINKING_LEVEL` / `GEMINI_MAX_OUTPUT_TOKENS` / `GEMINI_TIMEOUT` | Raisonnement, plafond de sortie, délai | `low` / `2048` / `60s` |
+| `GROQ_API_KEY` | Clé API Groq, **jamais dans le code ni dans git** | vide |
+| `GROQ_MODEL` | Modèle Groq utilisé | `openai/gpt-oss-120b` |
+| `GROQ_REASONING_EFFORT` / `GROQ_MAX_OUTPUT_TOKENS` / `GROQ_TIMEOUT` | Raisonnement, plafond de sortie, délai | `low` / `2048` / `60s` |
+| `GENERATION_CACHE` / `GENERATION_CACHE_DIR` | Cache disque des réponses Gemini et Groq | `true` / `data/cache/answers` |
 | `INDEX_PATH` | Fichier de l'index vectoriel | `data/index/embeddings.json` |
 | `CORPUS_PATH` | Dossier du corpus | `data/raw` |
 | `CHUNK_MIN_WORDS` / `CHUNK_MAX_WORDS` | Taille visée des chunks (mots) | `120` / `190` |
@@ -84,7 +89,8 @@ Les listes `assistant.ingestion.excluded-sources` (sources ignorées) et
 `assistant.ingestion.ignored-sections` (titres sans intérêt pour répondre) se règlent dans
 `application.yml`.
 
-Le quota gratuit de Gemini est très limité : utilisez `LLM_PROVIDER=mock` pendant le développement.
+Les quotas gratuits de Gemini et de Groq sont très limités : utilisez `LLM_PROVIDER=mock` pendant le
+développement. Une valeur inconnue de `LLM_PROVIDER` arrête le démarrage avec les valeurs possibles.
 
 ## Docker : requis pour lancer l'application, pas pour les tests
 
@@ -122,6 +128,42 @@ curl http://localhost:8080/actuator/health
 set LLM_PROVIDER=gemini
 set GEMINI_API_KEY=votre_cle
 mvn spring-boot:run
+```
+
+## Génération des réponses (étape 4)
+
+`question → recherche (refus si le score du reranker est sous le seuil) → prompt avec les passages
+numérotés [1] à [5] → LLM (sortie JSON imposée par un schéma) → validation`.
+
+- **Refus avant le LLM** : si la recherche ne renvoie aucun passage, la réponse est « Information non
+  trouvée » et le LLM n'est pas appelé. Le modèle peut aussi refuser (`status: REFUSED`), deuxième sécurité.
+- **Réponse en JSON** (`generation/AnswerSchema`) : `status` (ANSWERED, PARTIAL, REFUSED), `explanation`,
+  `principle`, `codeExample`, `pitfalls`, `caveats` (couverture partielle, contradictions, livre dépassé
+  par une version récente de Java), `citations`. Les affirmations importantes sont suivies de [n].
+- **Règles du prompt** : uniquement les passages ; au plus une ou deux phrases citées mot pour mot d'un
+  livre ; réponse dans la langue de la question (anglais par défaut).
+- **Validation** : JSON conforme au schéma, sinon une seule nouvelle tentative puis une erreur claire ;
+  chaque [n] doit désigner un passage fourni, les autres sont retirés et comptés.
+- **Quota** : cache disque (`data/cache/answers/`, clé = question normalisée + passages + modèle) ; aucune
+  nouvelle tentative sur 429, une seule sur 503 ; durée et tokens (entrée, sortie, raisonnement) journalisés.
+- **Fournisseurs** : `mock` (réponse simulée à partir des titres des passages), `gemini`
+  (`langchain4j-google-ai-gemini`, raisonnement `low`), `groq` (`langchain4j-open-ai` sur
+  `https://api.groq.com/openai/v1`, structured outputs avec schéma strict, `reasoning_effort` low).
+  Température 0,2 pour les deux.
+
+Le modèle Gemini par défaut, `gemini-3.8-flash`, était gratuit au niveau Standard le 2026-12-06. Google
+change ses tarifs le 1er janvier 2027, et le quota gratuit est faible (environ 20 requêtes par jour selon
+des retours de développeurs).
+
+```bat
+:: question en console (Docker requis pour la recherche), en mock par défaut
+docker compose up -d
+mvn spring-boot:run -Dspring-boot.run.profiles=ask "-Dspring-boot.run.arguments=How do I use a builder?"
+
+:: avec Groq (clé dans la session uniquement)
+set LLM_PROVIDER=groq
+set GROQ_API_KEY=votre_cle
+mvn spring-boot:run -Dspring-boot.run.profiles=ask "-Dspring-boot.run.arguments=When should I use the Builder pattern?"
 ```
 
 ## Ingestion et indexation
@@ -315,7 +357,8 @@ mvn clean verify
 ```
 
 `PgVectorStoreIT` démarre un conteneur `pgvector/pgvector:pg17` avec Testcontainers ; il est
-**ignoré** (pas en échec) si Docker n'est pas lancé. Aucun test n'appelle Gemini.
+**ignoré** (pas en échec) si Docker n'est pas lancé. Aucun test n'appelle Gemini ni Groq : la génération
+est testée avec le mock, des clients scriptés, et pour Groq un faux serveur compatible OpenAI sur localhost.
 
 ## Structure
 
@@ -329,8 +372,8 @@ src/main/java/com/javadocassistant/
   retrieval/   recherche vectorielle, chargement de l'index, citations
   store/       PGVector : schéma, chargement depuis l'index JSON, plein texte, contrôle de cohérence
   evaluation/  jeu de questions, métriques de retrieval, comparaison de réglages
-  generation/  prompt en 5 sections, client LLM (gemini | mock)
-  service/     orchestration question → réponse
+  generation/  prompt, schéma JSON, validation des citations, cache, clients LLM (gemini | groq | mock)
+  service/     orchestration question → réponse, profil console ask
   api/         API REST
   config/      propriétés et beans
 frontend/      interface React + Vite (à venir)

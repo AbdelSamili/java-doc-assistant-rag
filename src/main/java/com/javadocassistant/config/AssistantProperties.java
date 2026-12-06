@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -21,7 +22,8 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "assistant")
 public record AssistantProperties(
         @NotNull Llm llm,
-        @NotNull Gemini gemini,
+        @NotNull @Valid Gemini gemini,
+        @NotNull @Valid Groq groq,
         @NotNull Index index,
         @NotNull StoreKind store,
         @NotNull Pgvector pgvector,
@@ -31,25 +33,87 @@ public record AssistantProperties(
         @NotNull Retrieval retrieval,
         @NotNull Evaluation evaluation,
         List<Experiment> experiments,
-        @NotNull @Valid Reranker reranker) {
+        @NotNull @Valid Reranker reranker,
+        @NotNull @Valid Generation generation) {
 
     public AssistantProperties {
         experiments = experiments == null ? List.of() : List.copyOf(experiments);
     }
 
-    public enum LlmProvider { MOCK, GEMINI }
-
     public record Llm(@NotNull LlmProvider provider) {
     }
 
-    /** La clé vient uniquement de GEMINI_API_KEY ; elle peut être vide en mode mock. */
-    public record Gemini(String apiKey, @NotBlank String model) {
+    /**
+     * Client Gemini. La clé vient uniquement de GEMINI_API_KEY ; elle peut être vide en mode mock.
+     *
+     * @param temperature     basse : réponses stables, fidèles aux passages
+     * @param maxOutputTokens plafond de la sortie, raisonnement compris
+     * @param thinkingLevel   niveau de raisonnement (low, medium, high ; Gemini 3.x refuse minimal)
+     * @param timeout         délai maximal d'un appel
+     */
+    public record Gemini(
+            String apiKey,
+            @NotBlank String model,
+            @DecimalMin("0.0") @DecimalMax("2.0") double temperature,
+            @Positive int maxOutputTokens,
+            @NotBlank String thinkingLevel,
+            @NotNull Duration timeout) {
+
+        public boolean hasApiKey() {
+            return apiKey != null && !apiKey.isBlank();
+        }
 
         @Override
         public String toString() {
-            return "Gemini[apiKey=" + (apiKey == null || apiKey.isBlank() ? "<absente>" : "<masquée>")
-                    + ", model=" + model + "]";
+            return "Gemini[apiKey=" + (hasApiKey() ? "<masquée>" : "<absente>") + ", model=" + model
+                    + ", temperature=" + temperature + ", maxOutputTokens=" + maxOutputTokens
+                    + ", thinkingLevel=" + thinkingLevel + ", timeout=" + timeout + "]";
         }
+    }
+
+    /**
+     * Client Groq, par son adresse compatible OpenAI. La clé vient uniquement de GROQ_API_KEY.
+     *
+     * @param baseUrl         adresse compatible OpenAI ({@code https://api.groq.com/openai/v1})
+     * @param maxOutputTokens plafond de la sortie ({@code max_completion_tokens}), raisonnement compris
+     * @param reasoningEffort effort de raisonnement des modèles gpt-oss (low, medium, high)
+     * @param timeout         délai maximal d'un appel
+     */
+    public record Groq(
+            String apiKey,
+            @NotBlank String model,
+            @NotBlank String baseUrl,
+            @DecimalMin("0.0") @DecimalMax("2.0") double temperature,
+            @Positive int maxOutputTokens,
+            String reasoningEffort,
+            @NotNull Duration timeout) {
+
+        public boolean hasApiKey() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+
+        @Override
+        public String toString() {
+            return "Groq[apiKey=" + (hasApiKey() ? "<masquée>" : "<absente>") + ", model=" + model
+                    + ", baseUrl=" + baseUrl + ", temperature=" + temperature + ", maxOutputTokens=" + maxOutputTokens
+                    + ", reasoningEffort=" + reasoningEffort + ", timeout=" + timeout + "]";
+        }
+    }
+
+    /**
+     * Génération des réponses.
+     *
+     * @param passages nombre de passages donnés au LLM, numérotés [1] à [n]
+     * @param cache    cache disque des réponses valides (ménage le quota Gemini)
+     */
+    public record Generation(@Positive int passages, @NotNull @Valid Cache cache) {
+    }
+
+    /**
+     * @param enabled faux : chaque question appelle le LLM
+     * @param dir     un fichier JSON par réponse (non versionné)
+     */
+    public record Cache(boolean enabled, @NotBlank String dir) {
     }
 
     public record Index(@NotBlank String path) {

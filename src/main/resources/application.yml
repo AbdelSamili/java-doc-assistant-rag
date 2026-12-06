@@ -16,10 +16,27 @@ management:
 
 assistant:
   llm:
-    provider: ${LLM_PROVIDER:mock}        # mock (développement, tests) ou gemini
+    provider: ${LLM_PROVIDER:mock}        # mock (développement, tests), gemini ou groq (casse indifférente)
   gemini:
     api-key: ${GEMINI_API_KEY:}           # jamais dans le code ni dans git
-    model: ${GEMINI_MODEL:gemini-2.5-flash}
+    model: ${GEMINI_MODEL:gemini-3.8-flash}  # gratuit au niveau Standard (vérifié le 2026-12-06, tarifs revus au 01/01/2027)
+    temperature: 0.2                      # basse : fidèle aux passages
+    max-output-tokens: ${GEMINI_MAX_OUTPUT_TOKENS:2048}   # raisonnement compris
+    thinking-level: ${GEMINI_THINKING_LEVEL:low}   # le plus bas accepté par Gemini 3.x (minimal est refusé)
+    timeout: ${GEMINI_TIMEOUT:60s}
+  groq:                                   # adresse compatible OpenAI, module langchain4j-open-ai
+    api-key: ${GROQ_API_KEY:}             # jamais dans le code ni dans git
+    model: ${GROQ_MODEL:openai/gpt-oss-120b}   # structured outputs (schéma strict) et json_mode
+    base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+    temperature: 0.2
+    max-output-tokens: ${GROQ_MAX_OUTPUT_TOKENS:2048}   # max_completion_tokens, raisonnement compris
+    reasoning-effort: ${GROQ_REASONING_EFFORT:low}      # gpt-oss : low, medium, high (vide : défaut du modèle)
+    timeout: ${GROQ_TIMEOUT:60s}
+  generation:
+    passages: 5                           # passages numérotés [1] à [5] dans le prompt
+    cache:                                # réponses Gemini valides, clé = question normalisée + passages + modèle
+      enabled: ${GENERATION_CACHE:true}
+      dir: ${GENERATION_CACHE_DIR:data/cache/answers}
   index:
     path: ${INDEX_PATH:data/index/embeddings.json}
   store: ${ASSISTANT_STORE:pgvector}      # pgvector (défaut, docker compose up -d) ou memory (index JSON, sans Docker)

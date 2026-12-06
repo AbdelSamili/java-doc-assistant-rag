@@ -3,9 +3,12 @@ package com.javadocassistant;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.javadocassistant.config.AssistantProperties;
-import com.javadocassistant.config.AssistantProperties.LlmProvider;
+import com.javadocassistant.config.LlmProvider;
 import com.javadocassistant.config.StoreKind;
+import com.javadocassistant.generation.LlmClient;
+import com.javadocassistant.generation.MockLlmClient;
 import com.javadocassistant.retrieval.RetrievalPipeline;
+import com.javadocassistant.service.AnswerService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,5 +46,8 @@ class ApplicationStartupTest {
     void contextStartsInMockMode() {
         assertThat(properties.llm().provider()).isEqualTo(LlmProvider.MOCK);
         assertThat(properties.gemini().model()).isNotBlank();
+        assertThat(context.getBean(LlmClient.class)).isInstanceOf(MockLlmClient.class);
+        assertThat(context.getBean(AnswerService.class)).isNotNull();
+        assertThat(properties.generation().passages()).isEqualTo(5);
     }
 }

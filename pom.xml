@@ -80,6 +80,18 @@
             <artifactId>HikariCP</artifactId>
         </dependency>
 
+        <!-- Génération : Gemini (LLM_PROVIDER=gemini), mock par défaut -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-google-ai-gemini</artifactId>
+        </dependency>
+
+        <!-- Génération : Groq (LLM_PROVIDER=groq) par son adresse compatible OpenAI -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai</artifactId>
+        </dependency>
+
         <!-- Reranker cross-encoder ONNX (modèle téléchargé dans data/models/, non versionné) -->
         <dependency>
             <groupId>dev.langchain4j</groupId>

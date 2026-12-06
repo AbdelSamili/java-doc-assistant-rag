@@ -1,0 +1,10 @@
+# Profil question en console : une question, une réponse en cinq parties, puis arrêt (pas de serveur web).
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+logging:
+  level:
+    org.apache.pdfbox: error
+    org.apache.fontbox: error

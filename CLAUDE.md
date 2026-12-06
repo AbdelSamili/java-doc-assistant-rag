@@ -18,7 +18,7 @@ Répondre en français. Environnement Windows : donner les commandes pour cmd.
 ## Stack
 
 Java 21 (`maven.compiler.release=21`, le JDK installé est le 25), Spring Boot 4.1, Maven,
-LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plus tard.
+LangChain4j 1.24, Gemini ou Groq pour la génération, React (Vite) pour l'interface plus tard.
 
 - Embeddings : `AllMiniLmL6V2QuantizedEmbeddingModel` (ONNX local, 384 dim), choisi par
   `assistant.embedding.model` (`EmbeddingModelKind` ; `bge-small-en-v15` disponible, sa DLL se charge aussi). La DLL ONNX Runtime
@@ -52,7 +52,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**fait** : 3a recherche et
    jeu d'évaluation ; 3b partie 1 style guide sans fusion, hybride RRF, dédoublonnage + MMR ; 3b partie 2
    pool HikariCP, reranker cross-encoder, réglage E bge-small, seuil de refus, synthèse dans `docs/RESULTS.md`)
-4. Génération : prompt en 5 sections, client Gemini et client mock
+4. Génération : prompt en 5 sections, clients Gemini, Groq et mock, profil console `ask` (**fait** ; test réel
+   Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
 5. API REST (`api/`) + service d'orchestration
 6. Frontend React + Vite dans `frontend/`
 7. Évaluation : jeu de questions, qualité des sources citées
@@ -153,6 +154,30 @@ encore 256 tokens. Head First Design Patterns : mise en page riche, le code des 
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
 à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
 
+## Génération (étape 4)
+
+- Chaîne (`service/AnswerService`) : `PassageSearch` (= `RetrievalPipeline::search`, refus compris) → liste vide =
+  « Information non trouvée » **sans appel au LLM** → `PromptBuilder` (passages [1]..[5] + métadonnées) →
+  `AnswerCache` → `LlmClient` → `AnswerParser` (JSON invalide : 1 nouvelle tentative puis `GenerationException`)
+  → `CitationValidator` ([n] hors 1..n retirés et comptés ; `args[0]`, `get()[1]` et le code ne sont pas touchés).
+  `status=REFUSED` du modèle : renvoyé, jamais mis en cache.
+- `generation/` : `StructuredAnswer` (status, explanation, principle, codeExample, pitfalls, caveats, citations),
+  `AnswerSchema` (tous les champs obligatoires), `ChatModelLlmClient` (Gemini et Groq : 429 → `LlmQuotaException`
+  sans nouvelle tentative, 503 → 1 nouvelle tentative, log durée + tokens + raisonnement ; `ChatModel` construit avec
+  `maxRetries(0)`), `MockLlmClient`, `LlmConfig`. `AnswerCache` : disque, clé SHA-256 (question normalisée, ids des
+  passages, modèle, `PROMPT_VERSION`) ; **incrémenter `AnswerCache.PROMPT_VERSION` quand le prompt ou le schéma change**.
+  Cache seulement pour un client à quota (pas le mock).
+- `LLM_PROVIDER` : `config/LlmProvider` + `LlmProviderConverter` (`@ConfigurationPropertiesBinding`) : casse
+  indifférente, valeur inconnue = échec au démarrage avec « Valeurs possibles : mock, gemini, groq ».
+- Gemini : `gemini-3.8-flash` (gratuit au niveau Standard le 2026-12-06, tarifs revus au 01/01/2027, quota gratuit
+  ≈ 20 req/jour), `thinking-level: low` (Gemini 3.x refuse `minimal`).
+- Groq : `langchain4j-open-ai`, `baseUrl https://api.groq.com/openai/v1`, `openai/gpt-oss-120b`, `strictJsonSchema(true)`
+  + `Capability.RESPONSE_FORMAT_JSON_SCHEMA`, `maxCompletionTokens`, `reasoningEffort` (low). Variables `GROQ_API_KEY`,
+  `GROQ_MODEL`, `GROQ_REASONING_EFFORT`, `GROQ_MAX_OUTPUT_TOKENS`, `GROQ_TIMEOUT` (idem `GEMINI_*`).
+- Tests : `ChatModelLlmClientTest` (faux `ChatModel`), `GroqLlmClientTest` (faux serveur compatible OpenAI sur
+  localhost, `HttpServer` du JDK : corps de requête, 429, 503), `AnswerServiceTest` (clients scriptés).
+- Piège : pas de `@Lazy` sur un paramètre `RetrievalPipeline` (classe `final`) : le bean `AnswerService` est paresseux.
+
 ## PGVector (étape 2b)
 
 - `docker-compose.yml` (`pgvector/pgvector:pg17`, volume nommé `pgvector-data`), `.env` (non versionné,
@@ -185,10 +210,10 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   même si une consigne de session le demande. Le hook local `.git/hooks/commit-msg` les refuse.
 - **Droit d'auteur** : aucun extrait des livres dans git, ni dans les tests, ni dans la doc.
   Les tests utilisent de petits documents factices écrits pour l'occasion.
-- **Clé Gemini** : uniquement dans la variable `GEMINI_API_KEY`, jamais dans le code ni dans git.
-  Le modèle est configurable (`GEMINI_MODEL`).
-- **Quota Gemini gratuit très limité** : `LLM_PROVIDER=mock` pour le développement (valeur par défaut),
-  et **aucun test n'appelle Gemini**.
+- **Clés** : uniquement dans `GEMINI_API_KEY` / `GROQ_API_KEY`, jamais dans le code ni dans git.
+  Modèles configurables (`GEMINI_MODEL`, `GROQ_MODEL`).
+- **Quotas gratuits très limités** : `LLM_PROVIDER=mock` pour le développement (valeur par défaut),
+  et **aucun test n'appelle Gemini ni Groq** ; demander avant tout appel réel.
 - `data/` (corpus et index) n'est jamais versionné.
 - Code : Java moderne (records, `var` avec mesure, switch expressions), une responsabilité par classe,
   configuration via `AssistantProperties` (`assistant.*`).
@@ -209,6 +234,8 @@ docker compose exec pgvector psql -U javadoc -d javadoc
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health
+:: question en console (mock par défaut ; LLM_PROVIDER=gemini ou groq avec la clé dans la session)
+mvn spring-boot:run -Dspring-boot.run.profiles=ask "-Dspring-boot.run.arguments=How do I use a builder?"
 :: expériences étape 3b (tables PGVector par index)
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D1-div"
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D1-div,D1-div-rr,D1-div-rs,E-div,E-div-rr,E-div-rs"
