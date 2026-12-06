@@ -562,3 +562,35 @@ pas retrouvé sur sa page, toute la page passait à la nouvelle section, même l
 | pipeline v5 | 4 318 | 91 % | 96 % | 96 % | 0,930 | 7/7 (meilleur piège −3,38, seuil −1,0) |
 
 Une question de plus au rang 1, ce qui n'est pas significatif sur 45 questions : surtout, pas de régression.
+
+# Étape 4 : génération, test réel avec Groq (2026-12-06)
+
+Question : « What is a static nested class? », fournisseur `groq`, modèle `openai/gpt-oss-120b`, chaîne par
+défaut (D1-div-rs, refus par le score du reranker), sortie JSON avec schéma strict.
+
+**Premier essai (prompt v1)** : réponse au bon format, mais insuffisante pour l'objectif du projet. La partie
+« principe » ignorait l'Item 24 d'Effective Java, pourtant fourni dans les passages ; les pièges ne reprenaient
+pas les raisons données par les sources (référence cachée vers l'instance externe, coût mémoire, fuite
+possible) ; l'exemple de code montrait la syntaxe sans appliquer la recommandation.
+
+**Corrections (prompt v2)** :
+- `principle` devient `bestPractice` : la recommandation trouvée dans les passages (Item, règle de Clean Code ou
+  du style guide, principe), reformulée, citée et justifiée ; vide seulement si aucun passage n'en porte.
+- Les passages-recommandations sont repérés par le code et marqués « Recommendation: yes » dans le prompt ;
+  la console signale une réponse qui les ignore.
+- `pitfalls` reprend les raisons des sources ; `codeExample` applique la bonne pratique ; les passages les
+  plus pertinents sont cités d'abord.
+
+**Second essai (prompt v2)** : réponse validée par l'utilisateur. Les sorties brutes (durée, tokens,
+comparaison `GROQ_REASONING_EFFORT=low` / `medium`) n'ont pas été reportées ici.
+
+**Vérifications faites hors LLM** :
+- Le passage [4] (Java: A Beginner's Guide, « Varargs », p. 216-217) contenait un encadré « Ask the Expert »
+  sur les classes imbriquées, inséré au milieu de la section Varargs (voir « Ingestion v5 » ci-dessus) ;
+  limite connue, non corrigée.
+- La question hors sujet (Hibernate) est refusée par la recherche, sans appel au LLM (vérifié en mock).
+- Aucun test automatique n'appelle Gemini ni Groq (197 tests avec le mock, des clients scriptés et un faux
+  serveur compatible OpenAI sur localhost).
+
+Pistes : extraire les encadrés Q/R comme passages séparés ; mesurer `low` contre `medium` sur plusieurs
+questions avant de changer le réglage par défaut (`low`).
