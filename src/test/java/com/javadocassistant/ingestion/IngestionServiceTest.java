@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,12 +42,14 @@ class IngestionServiceTest {
     @BeforeEach
     void createFakeCorpus() throws IOException {
         var root = tempDir.resolve("raw");
-        FakeBookPdf.create(Files.createDirectories(root.resolve("books")).resolve("fake-book.pdf"));
+        var books = Files.createDirectories(root.resolve("books"));
+        FakeBookPdf.create(books.resolve("fake-book.pdf"));
+        FakeBookPdf.create(books.resolve("unreadable-book.pdf"));
         Files.writeString(Files.createDirectories(root.resolve("styleguide")).resolve("javaguide.html"),
                 StyleGuideHtmlReaderTest.FAKE_GUIDE);
         var learn = Files.createDirectories(root.resolve("devjava/app/pages/learn/01_tutorial"));
         Files.writeString(learn.resolve("01_widgets.md"), DevJavaMarkdownReaderTest.PAGE_WITH_SLUG);
-        corpus = new CorpusLayout(root);
+        corpus = new CorpusLayout(root, Set.of("unreadable-book.pdf"));
         paths = IndexPaths.forEmbeddingsFile(tempDir.resolve("index").resolve("embeddings.json"));
     }
 
@@ -82,6 +85,28 @@ class IngestionServiceTest {
     }
 
     @Test
+    void excludedSourceStaysOnDiskButIsNeitherReadNorHashed() throws IOException {
+        IngestionReport report = service(false).run();
+
+        assertThat(Files.exists(corpus.root().resolve("books/unreadable-book.pdf"))).isTrue();
+        assertThat(report.sources()).extracting(source -> source.sourceId()).doesNotContain("unreadable-book.pdf");
+        assertThat(report.excludedSources()).containsExactly("books/unreadable-book.pdf");
+        assertThat(new ManifestStore(paths.manifest()).load().orElseThrow().sourceHashes())
+                .doesNotContainKey("books/unreadable-book.pdf");
+        assertThat(Files.readAllLines(paths.chunks())).noneMatch(line -> line.contains("unreadable-book.pdf"));
+        assertThat(Files.readString(paths.report())).contains("Sources exclues par configuration : books/unreadable-book.pdf");
+    }
+
+    @Test
+    void changingSectionRulesTriggersARebuild() throws IOException {
+        service(false).run();
+        assertThat(service(false).run().rebuilt()).isFalse();
+
+        assertThat(service(false, 10, List.of("Index")).run().rebuilt()).isTrue();
+        assertThat(service(false, 10, List.of("Index", "Bibliography")).run().rebuilt()).isTrue();
+    }
+
+    @Test
     void skipsRebuildWhenNothingChangedAndRebuildsWhenASourceChanges() throws IOException {
         service(false).run();
         int callsAfterFirstBuild = embeddingModel.calls.get();
@@ -104,8 +129,13 @@ class IngestionServiceTest {
     }
 
     private IngestionService service(boolean forceRebuild) {
+        return service(forceRebuild, 80, List.of("Index"));
+    }
+
+    private IngestionService service(boolean forceRebuild, int minSectionWords, List<String> ignoredSections) {
         var settings = new AssistantProperties.Ingestion(60, 120, 0.15, 0.10, 4, forceRebuild,
-                Map.of("fake-book", "The Fake Widget Book"));
+                Map.of("fake-book", "The Fake Widget Book"), List.of("unreadable-book.pdf"), minSectionWords,
+                ignoredSections);
         return new IngestionService(settings, corpus, paths, embeddingModel);
     }
 

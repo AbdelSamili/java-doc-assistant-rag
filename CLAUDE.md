@@ -31,7 +31,7 @@ LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plu
 | Source | Détails |
 |---|---|
 | `books/java-beginners-guide.pdf` | 729 p., texte OK, signets (27 / 450) |
-| `books/head-first-java.pdf` | 722 p., signets (27 / 449), **polices sans table Unicode : ~33 % de caractères illisibles, 524 pages écartées (OCR possible plus tard)** |
+| `books/head-first-java.pdf` | 722 p., **exclu de l'index** (`excluded-sources`) : polices sans table Unicode, 524 pages (72 %) illisibles ; OCR possible plus tard |
 | `books/head-first-design-patterns.pdf` | 672 p., texte OK, signets (20 / 379) |
 | `books/effective-java.pdf` | 413 p., texte OK, signets (22 / 136) |
 | `books/clean-code.pdf` | 462 p., texte OK, signets (27 / 384) |
@@ -66,6 +66,10 @@ correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-
   coupure à la ligne du titre si retrouvée), `HyphenationJoiner`, `PdfBookReader`.
 - `ingestion/markdown/DevJavaMarkdownReader`, `ingestion/html/StyleGuideHtmlReader`
   (ancre historique `s3.3.1-…` préférée à l'id du titre).
+- `ingestion/chunking/SectionPreparer` : écarte les sections de `ignored-sections` (chapitre, section
+  ou paragraphe-titre qui coupe la fin de section), fusionne une section < `min-section-words` (80)
+  avec la suivante du même chapitre (la précédente en fin de chapitre).
+- `CorpusLayout` applique `excluded-sources` (nom de fichier ou chemin relatif ; livres et style guide).
 - `ingestion/chunking/StructuredChunker` : par section, 300–500 mots, ~15 % de chevauchement en
   phrases entières, bloc de code jamais coupé ; le texte embarqué est préfixé « titre › chapitre › section ».
 - `ingestion/index/` : `EmbeddingIndexer` (lots de 64), `ManifestStore`, `ChunksJsonlWriter`.
@@ -73,9 +77,10 @@ correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-
 - Métadonnées : `source_type`, `source_id`, `title`, `chapter`, `section`, `page_start`/`page_end`
   (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code` (texte "true"/"false"), `chunk_index`, `word_count`.
 
-Résultat du 2026-12-06 (≈ 60 s, 2 619 chunks) : Head First Java 198 pages gardées / 524 écartées
-(police du texte courant sans table Unicode, ~91 % de ses glyphes illisibles), les 4 autres livres
-0 page écartée ; Clean Code et le style guide ont beaucoup de petites sections, donc des chunks courts.
+Résultat du 2026-12-06, pipeline v2 (≈ 58 s, 2 052 chunks, Head First Java exclu) : 61 sections
+ignorées, 212 fusions ; mots/chunk min 5, médiane 337, max 15 511 ; 76 % des chunks > 190 mots
+(limite approximative de all-MiniLM-L6-v2), 0,5 % < 80 mots. Le maximum vient de l'annexe B de
+Clean Code (listing SerialDate d'un seul bloc de code, jamais coupé) : à traiter.
 Head First Design Patterns : mise en page riche, le code des encadrés étroits sort haché.
 
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`

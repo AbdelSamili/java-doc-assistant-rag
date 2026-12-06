@@ -43,8 +43,18 @@ Sources libres à télécharger vous-même :
 | `data/raw/devjava/app/pages/learn/` | Tutoriels dev.java (dépôt GitHub `java/devjava-content`) | UPL |
 
 Remarque : un PDF dont les polices n'ont pas de table Unicode donne un texte illisible à
-l'extraction. Pour l'instant ces pages sont **écartées et comptées** (pas d'OCR) : c'est le cas
-de la majorité des pages de *Head First Java*.
+l'extraction. Pour l'instant ces pages sont **écartées et comptées** (pas d'OCR).
+
+### Source exclue : *Head First Java*
+
+`head-first-java.pdf` reste dans `data/raw/books/` mais **n'est pas indexé** : il figure dans
+`assistant.ingestion.excluded-sources` (`application.yml`). La police du texte courant de ce PDF
+n'a pas de table Unicode (`ToUnicode`) : l'extraction donne des glyphes sans signification, et
+**72 % des pages (524 sur 722) sont illisibles**. Les 198 pages restantes (surtout titres et code)
+donnaient des chunks hachés et hors contexte, qui risquaient de polluer la recherche.
+Une reconnaissance de caractères (OCR, par exemple Tesseract) permettrait de le réintégrer plus
+tard : il suffira de le retirer de la liste. Une source exclue n'est ni lue ni prise en compte
+dans le manifeste ; le résumé d'ingestion la signale.
 
 ## Configuration
 
@@ -60,6 +70,11 @@ Toute la configuration passe par des variables d'environnement (voir `src/main/r
 | `CHUNK_MIN_WORDS` / `CHUNK_MAX_WORDS` | Taille visée des chunks (mots) | `300` / `500` |
 | `CHUNK_OVERLAP_RATIO` | Chevauchement entre chunks consécutifs d'une section | `0.15` |
 | `MAX_UNREADABLE_RATIO` | Part de caractères illisibles au-delà de laquelle une page PDF est écartée | `0.10` |
+| `MIN_SECTION_WORDS` | Une section plus courte est fusionnée avec la suivante du même chapitre | `80` |
+
+Les listes `assistant.ingestion.excluded-sources` (sources ignorées) et
+`assistant.ingestion.ignored-sections` (titres sans intérêt pour répondre) se règlent dans
+`application.yml`.
 
 Le quota gratuit de Gemini est très limité : utilisez `LLM_PROVIDER=mock` pendant le développement.
 
@@ -112,14 +127,23 @@ Astuce : `chcp 65001` avant la commande pour afficher correctement les accents d
 2. **Nettoyage des PDF** : en-têtes et pieds de page répétés, numéros de page seuls, mots coupés
    par une césure recollés. Chaque page reçoit un score de lisibilité (part de caractères de contrôle,
    de remplacement ou de zone privée) ; au-dessus du seuil, elle est écartée et comptée.
-3. **Découpage selon la structure** : les signets donnent le chapitre et la section de chaque page ;
+3. **Préparation des sections** :
+   - les chapitres et sections **sans intérêt pour répondre** sont écartés : index, bibliographie,
+     remerciements, « About the Author », table des matières, page de titre, copyright, couverture
+     (liste `ignored-sections`, comparée sans casse, sans numérotation ni parenthèse finale). Un
+     paragraphe-titre de cette liste (ex. « Bibliography » en fin de chapitre de *Clean Code*, sans
+     signet propre) coupe la fin de sa section ;
+   - une section de **moins de 80 mots** (`min-section-words`) est fusionnée avec la section suivante
+     du même chapitre (ou avec la précédente si c'est la dernière du chapitre) ; les titres sont joints
+     par « ; » dans la métadonnée `section`, l'URL reste celle de la première.
+4. **Découpage selon la structure** : les signets donnent le chapitre et la section de chaque page ;
    on découpe d'abord par section, puis en chunks de 300 à 500 mots avec ~15 % de chevauchement
    (phrases entières) entre chunks consécutifs d'une même section. Un **bloc de code n'est jamais
    coupé** (police à chasse fixe dans les PDF, ``` en Markdown, `<pre>` en HTML).
-4. **Métadonnées** de chaque chunk : `source_type`, `source_id`, `title`, `chapter`, `section`,
+5. **Métadonnées** de chaque chunk : `source_type`, `source_id`, `title`, `chapter`, `section`,
    `page_start`/`page_end` (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code`,
    `chunk_index`, `word_count`.
-5. **Embeddings** locaux all-MiniLM-L6-v2 par lots, avec progression. Le texte embarqué est préfixé
+6. **Embeddings** locaux all-MiniLM-L6-v2 par lots, avec progression. Le texte embarqué est préfixé
    par « titre › chapitre › section » pour donner du contexte au passage.
 
 ### Fichiers produits (`data/index/`, jamais versionné)

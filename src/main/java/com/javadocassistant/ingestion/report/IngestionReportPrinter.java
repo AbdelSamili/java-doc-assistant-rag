@@ -29,6 +29,13 @@ public final class IngestionReportPrinter {
         out.append("-".repeat(104)).append('\n');
         out.append(String.format(Locale.ROOT, "Total : %d chunks, durée totale %s%n",
                 report.totalChunks(), seconds(report.total())));
+        out.append(String.format(Locale.ROOT, "Sections ignorées : %d, sections courtes fusionnées : %d%n",
+                report.sources().stream().mapToInt(SourceReport::sectionsIgnored).sum(),
+                report.sources().stream().mapToInt(SourceReport::sectionsMerged).sum()));
+        if (!report.excludedSources().isEmpty()) {
+            out.append("Sources exclues par configuration : ")
+                    .append(String.join(", ", report.excludedSources())).append('\n');
+        }
 
         if (!report.samples().isEmpty()) {
             out.append("\nMétadonnées de ").append(report.samples().size()).append(" chunks pris au hasard (sans le texte) :\n");

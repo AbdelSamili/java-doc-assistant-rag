@@ -3,6 +3,8 @@ package com.javadocassistant.ingestion;
 import com.javadocassistant.config.AssistantProperties;
 import com.javadocassistant.config.EmbeddingConfig;
 import com.javadocassistant.ingestion.chunking.ChunkingParameters;
+import com.javadocassistant.ingestion.chunking.SectionParameters;
+import com.javadocassistant.ingestion.chunking.SectionPreparer;
 import com.javadocassistant.ingestion.chunking.StructuredChunker;
 import com.javadocassistant.ingestion.html.StyleGuideHtmlReader;
 import com.javadocassistant.ingestion.index.ChunksJsonlWriter;
@@ -29,6 +31,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -48,7 +51,7 @@ import org.springframework.stereotype.Service;
 public class IngestionService {
 
     /** À incrémenter quand le traitement des sources change, pour forcer la reconstruction. */
-    static final int PIPELINE_VERSION = 1;
+    static final int PIPELINE_VERSION = 2;
     private static final int SAMPLE_SIZE = 3;
     private static final int READER_THREADS = 4;
     private static final Logger log = LoggerFactory.getLogger(IngestionService.class);
@@ -60,7 +63,8 @@ public class IngestionService {
 
     @Autowired
     public IngestionService(AssistantProperties properties, @Lazy EmbeddingModel embeddingModel) {
-        this(properties.ingestion(), new CorpusLayout(Path.of(properties.corpus().path())),
+        this(properties.ingestion(),
+                new CorpusLayout(Path.of(properties.corpus().path()), Set.copyOf(properties.ingestion().excludedSources())),
                 IndexPaths.forEmbeddingsFile(Path.of(properties.index().path())), embeddingModel);
     }
 
@@ -83,10 +87,15 @@ public class IngestionService {
             return IngestionReport.upToDate(Duration.ofNanos(System.nanoTime() - start));
         }
 
+        var excluded = corpus.excludedFilesPresent();
+        if (!excluded.isEmpty()) {
+            log.info("Sources exclues par configuration (assistant.ingestion.excluded-sources) : {}", excluded);
+        }
+        var preparer = new SectionPreparer(manifest.sections());
         var chunker = new StructuredChunker(manifest.chunking());
         var sourceReports = new ArrayList<SourceReport>();
         var allChunks = new ArrayList<Chunk>();
-        for (SourceResult result : readAllSources(chunker)) {
+        for (SourceResult result : readAllSources(preparer, chunker)) {
             sourceReports.add(result.report());
             allChunks.addAll(result.chunks());
         }
@@ -100,7 +109,7 @@ public class IngestionService {
         store.serializeToFile(paths.embeddings());
         new ManifestStore(paths.manifest()).save(manifest.withResult(Instant.now(), allChunks.size()));
 
-        var report = new IngestionReport(true, sourceReports, randomSamples(allChunks),
+        var report = new IngestionReport(true, sourceReports, excluded, randomSamples(allChunks),
                 Duration.ofNanos(System.nanoTime() - start));
         var summary = new IngestionReportPrinter().format(report);
         Files.writeString(paths.report(), summary);
@@ -111,21 +120,24 @@ public class IngestionService {
     private IndexManifest currentManifest() throws IOException {
         var hashes = SourceHasher.hashAll(corpus.root(), corpus.allSourceFiles());
         return new IndexManifest(PIPELINE_VERSION, EmbeddingConfig.MODEL_NAME, EmbeddingConfig.DIMENSION,
-                ChunkingParameters.from(settings), settings.maxUnreadableRatio(), hashes, null, 0);
+                ChunkingParameters.from(settings), SectionParameters.from(settings), settings.maxUnreadableRatio(),
+                hashes, null, 0);
     }
 
     /** Lit et découpe les sources en parallèle (une tâche par livre, une pour chaque documentation). */
-    private List<SourceResult> readAllSources(StructuredChunker chunker) throws IOException {
+    private List<SourceResult> readAllSources(SectionPreparer preparer, StructuredChunker chunker)
+            throws IOException {
         var tasks = new ArrayList<Callable<SourceResult>>();
         var pdfReader = new PdfBookReader(new PageQualityAnalyzer(settings.maxUnreadableRatio()), settings.bookTitles());
         for (Path book : corpus.books()) {
-            tasks.add(() -> process(() -> pdfReader.read(book), chunker));
+            tasks.add(() -> process(() -> pdfReader.read(book), preparer, chunker));
         }
         corpus.styleGuide().ifPresentOrElse(
-                file -> tasks.add(() -> process(() -> new StyleGuideHtmlReader().read(file), chunker)),
+                file -> tasks.add(() -> process(() -> new StyleGuideHtmlReader().read(file), preparer, chunker)),
                 () -> log.warn("Style guide absent de {}", corpus.root()));
         corpus.devJavaLearnDirectory().ifPresentOrElse(
-                directory -> tasks.add(() -> process(() -> new DevJavaMarkdownReader().read(directory), chunker)),
+                directory -> tasks.add(() -> process(() -> new DevJavaMarkdownReader().read(directory), preparer,
+                        chunker)),
                 () -> log.warn("Tutoriels dev.java absents de {}", corpus.root()));
 
         try (var executor = Executors.newFixedThreadPool(READER_THREADS)) {
@@ -145,17 +157,21 @@ public class IngestionService {
         }
     }
 
-    private SourceResult process(SourceLoader loader, StructuredChunker chunker) throws IOException {
+    private SourceResult process(SourceLoader loader, SectionPreparer preparer, StructuredChunker chunker)
+            throws IOException {
         long start = System.nanoTime();
         SourceDocument document = loader.load();
-        var chunks = chunker.chunk(document.sections());
-        var report = SourceReport.of(document, chunks, Duration.ofNanos(System.nanoTime() - start));
+        var prepared = preparer.prepare(document.sections());
+        var chunks = chunker.chunk(prepared.sections());
+        var report = SourceReport.of(document, prepared, chunks, Duration.ofNanos(System.nanoTime() - start));
         if (report.unitLabel().equals("pages")) {
-            log.info("{} : {} pages lues, {} gardées, {} écartées (illisibles) -> {} chunks",
-                    document.sourceId(), document.unitsRead(), document.unitsRead() - document.unitsDiscarded(),
-                    document.unitsDiscarded(), chunks.size());
+            log.info("{} : {} pages lues, {} gardées, {} écartées (illisibles) ; {} sections ignorées, {} fusionnées"
+                    + " -> {} chunks", document.sourceId(), document.unitsRead(),
+                    document.unitsRead() - document.unitsDiscarded(), document.unitsDiscarded(),
+                    prepared.ignored(), prepared.merged(), chunks.size());
         } else {
-            log.info("{} : {} fichiers lus -> {} chunks", document.sourceId(), document.unitsRead(), chunks.size());
+            log.info("{} : {} fichiers lus ; {} sections ignorées, {} fusionnées -> {} chunks", document.sourceId(),
+                    document.unitsRead(), prepared.ignored(), prepared.merged(), chunks.size());
         }
         return new SourceResult(report, chunks);
     }

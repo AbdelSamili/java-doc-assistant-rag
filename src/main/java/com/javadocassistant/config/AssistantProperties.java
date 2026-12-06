@@ -6,6 +6,8 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
+import java.util.List;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -46,7 +48,10 @@ public record AssistantProperties(
     /**
      * Paramètres de l'ingestion : découpage, seuil de qualité des pages PDF, lots d'embeddings.
      *
-     * @param bookTitles titre lisible de chaque livre, indexé par nom de fichier sans extension
+     * @param bookTitles      titre lisible de chaque livre, indexé par nom de fichier sans extension
+     * @param excludedSources fichiers du corpus ignorés par l'ingestion (nom de fichier ou chemin relatif au corpus)
+     * @param minSectionWords une section plus courte est fusionnée avec la section suivante du même chapitre
+     * @param ignoredSections titres de chapitre ou de section sans intérêt pour répondre (index, bibliographie...)
      */
     public record Ingestion(
             @Positive int chunkMinWords,
@@ -55,10 +60,15 @@ public record AssistantProperties(
             @DecimalMin("0.0") @DecimalMax("1.0") double maxUnreadableRatio,
             @Positive int embeddingBatchSize,
             boolean forceRebuild,
-            Map<String, String> bookTitles) {
+            Map<String, String> bookTitles,
+            List<String> excludedSources,
+            @PositiveOrZero int minSectionWords,
+            List<String> ignoredSections) {
 
         public Ingestion {
             bookTitles = bookTitles == null ? Map.of() : Map.copyOf(bookTitles);
+            excludedSources = excludedSources == null ? List.of() : List.copyOf(excludedSources);
+            ignoredSections = ignoredSections == null ? List.of() : List.copyOf(ignoredSections);
         }
 
         @AssertTrue(message = "chunk-min-words doit être inférieur ou égal à chunk-max-words")

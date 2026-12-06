@@ -5,30 +5,54 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Emplacements attendus des sources dans le dossier du corpus ({@code data/raw}). */
-public record CorpusLayout(Path root) {
+/**
+ * Emplacements attendus des sources dans le dossier du corpus ({@code data/raw}).
+ *
+ * @param excludedSources livres ou style guide présents mais ignorés, désignés par leur nom de fichier
+ *                        ou leur chemin relatif au corpus (casse ignorée)
+ */
+public record CorpusLayout(Path root, Set<String> excludedSources) {
 
+    public CorpusLayout {
+        Objects.requireNonNull(root, "root");
+        excludedSources = excludedSources == null ? Set.of()
+                : excludedSources.stream().map(CorpusLayout::normalize).collect(Collectors.toUnmodifiableSet());
+    }
+
+    public CorpusLayout(Path root) {
+        this(root, Set.of());
+    }
+
+    /** Livres PDF à ingérer, sans les sources exclues. */
     public List<Path> books() throws IOException {
-        var directory = root.resolve("books");
-        if (!Files.isDirectory(directory)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.list(directory)) {
-            return files.filter(path -> path.toString().toLowerCase().endsWith(".pdf")).sorted().toList();
-        }
+        return allBooks().stream().filter(book -> !isExcluded(book)).toList();
     }
 
     public Optional<Path> styleGuide() {
         var file = root.resolve("styleguide").resolve("javaguide.html");
-        return Files.isRegularFile(file) ? Optional.of(file) : Optional.empty();
+        return Files.isRegularFile(file) && !isExcluded(file) ? Optional.of(file) : Optional.empty();
     }
 
     public Optional<Path> devJavaLearnDirectory() {
         var directory = root.resolve("devjava").resolve("app").resolve("pages").resolve("learn");
         return Files.isDirectory(directory) ? Optional.of(directory) : Optional.empty();
+    }
+
+    /** Fichiers présents dans le corpus mais ignorés à cause de la configuration, en chemin relatif. */
+    public List<String> excludedFilesPresent() throws IOException {
+        var candidates = new ArrayList<>(allBooks());
+        var guide = root.resolve("styleguide").resolve("javaguide.html");
+        if (Files.isRegularFile(guide)) {
+            candidates.add(guide);
+        }
+        return candidates.stream().filter(this::isExcluded).map(this::relative).toList();
     }
 
     /** Tous les fichiers lus par l'ingestion, pour calculer les empreintes du manifeste. */
@@ -44,5 +68,28 @@ public record CorpusLayout(Path root) {
             }
         }
         return files;
+    }
+
+    private List<Path> allBooks() throws IOException {
+        var directory = root.resolve("books");
+        if (!Files.isDirectory(directory)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(directory)) {
+            return files.filter(path -> path.toString().toLowerCase(Locale.ROOT).endsWith(".pdf")).sorted().toList();
+        }
+    }
+
+    private boolean isExcluded(Path file) {
+        return excludedSources.contains(normalize(file.getFileName().toString()))
+                || excludedSources.contains(normalize(relative(file)));
+    }
+
+    private String relative(Path file) {
+        return root.relativize(file).toString().replace('\\', '/');
+    }
+
+    private static String normalize(String name) {
+        return name.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
     }
 }

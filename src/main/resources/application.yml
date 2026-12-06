@@ -28,6 +28,25 @@ assistant:
     max-unreadable-ratio: ${MAX_UNREADABLE_RATIO:0.10}   # au-dessus, la page PDF est écartée (pas d'OCR)
     embedding-batch-size: 64
     force-rebuild: false
+    # Sources présentes dans data/raw mais ignorées (nom de fichier ou chemin relatif au corpus).
+    # head-first-java.pdf : police sans table Unicode, 72 % des pages illisibles (voir README).
+    excluded-sources:
+      - head-first-java.pdf
+    min-section-words: ${MIN_SECTION_WORDS:80}   # section plus courte fusionnée avec la suivante du même chapitre
+    # Chapitres ou sections ignorés (comparaison sans casse, sans numérotation ni parenthèse finale).
+    ignored-sections:
+      - Bibliography
+      - Index
+      - Acknowledgments
+      - Acknowledgements
+      - About the Author
+      - About the Authors
+      - Contents
+      - Contents at a Glance
+      - Table of Contents
+      - Copyright Page
+      - Title Page
+      - Cover
     book-titles:
       "[java-beginners-guide]": "Java: A Beginner's Guide"
       "[head-first-java]": "Head First Java"
