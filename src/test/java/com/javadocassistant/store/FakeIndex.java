@@ -57,7 +57,7 @@ final class FakeIndex {
         var store = store();
         store.serializeToFile(paths.embeddings());
         var manifest = new IndexManifest(1, MODEL.displayName(), DIMENSION, new ChunkingParameters(120, 190, 0.0),
-                new SectionParameters(80, List.of()), 0.1, Map.of("fake.pdf", "abc"), createdAt, 4);
+                new SectionParameters(80, List.of(), false), 0.1, Map.of("fake.pdf", "abc"), createdAt, 4);
         new ManifestStore(paths.manifest()).save(manifest);
         return paths;
     }

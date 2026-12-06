@@ -124,6 +124,37 @@ class PgVectorStoreIT {
     }
 
     @Test
+    void fullTextSearchMatchesAnyWordAndReturnsTextAndEmbedding() throws Exception {
+        loader.load(FakeIndex.write(directory, BUILT), FakeIndex.MODEL, false);
+        var fullText = new FullTextSearch(PgVectorStoreFactory.dataSource(settings), schema);
+
+        // OU : un passage qui n'a qu'une partie des mots est trouvé ; celui qui les a tous passe devant.
+        var hits = fullText.search("How do immutable builders work with zebras?", 5);
+        assertThat(hits).extracting(FullTextSearch.Hit::chunkId).containsExactly("widgets.pdf#0", "gadgets.md#0");
+        assertThat(hits.getFirst().text()).startsWith("Builders help");
+        assertThat(hits.getFirst().embedding().vector()).startsWith(1f, 0.05f, 0f);
+        assertThat(fullText.candidates("records", 5)).extracting(com.javadocassistant.retrieval.Candidate::id)
+                .containsExactly("gadgets.md#0");
+        // Les titres de chapitre et de section sont indexés : « widgets » n'apparaît que dans le chapitre.
+        assertThat(fullText.search("widgets", 5)).extracting(FullTextSearch.Hit::chunkId)
+                .containsExactlyInAnyOrder("widgets.pdf#0", "widgets.pdf#1");
+    }
+
+    @Test
+    void reloadsATableBuiltWithAnOlderStructure() throws Exception {
+        var paths = FakeIndex.write(directory, BUILT);
+        loader.load(paths, FakeIndex.MODEL, false);
+        var dataSource = PgVectorStoreFactory.dataSource(settings);
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("COMMENT ON TABLE " + schema.table() + " IS 'old structure'");
+        }
+
+        assertThat(schema.hasCurrentVersion(dataSource)).isFalse();
+        assertThat(loader.load(paths, FakeIndex.MODEL, false).reloaded()).isTrue();
+        assertThat(schema.hasCurrentVersion(dataSource)).isTrue();
+    }
+
+    @Test
     void reloadsOnlyWhenAskedOrWhenTheIndexChanged() throws Exception {
         var paths = FakeIndex.write(directory, BUILT);
         assertThat(loader.load(paths, FakeIndex.MODEL, false).reloaded()).isTrue();

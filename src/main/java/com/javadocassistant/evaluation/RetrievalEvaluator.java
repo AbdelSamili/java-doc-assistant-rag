@@ -24,7 +24,14 @@ public final class RetrievalEvaluator {
         this.search = search;
     }
 
+    /**
+     * Évalue toutes les questions. Une première recherche, non comptée, charge l'index et le modèle :
+     * la latence mesurée ensuite est celle d'une question ordinaire (embedding compris).
+     */
     public EvaluationResult evaluate(EvalDataset dataset) {
+        if (!dataset.questions().isEmpty()) {
+            search.apply(dataset.questions().getFirst().question(), DEPTH);
+        }
         var outcomes = new ArrayList<QuestionOutcome>();
         for (EvalQuestion question : dataset.questions()) {
             outcomes.add(evaluate(question));
@@ -33,7 +40,9 @@ public final class RetrievalEvaluator {
     }
 
     QuestionOutcome evaluate(EvalQuestion question) {
+        long start = System.nanoTime();
         var results = search.apply(question.question(), DEPTH);
+        double latencyMillis = (System.nanoTime() - start) / 1_000_000.0;
         int rank = 0;
         double firstCorrectScore = Double.NaN;
         for (int i = 0; i < results.size() && rank == 0; i++) {
@@ -47,6 +56,6 @@ public final class RetrievalEvaluator {
                 .toList();
         double topScore = results.isEmpty() ? Double.NaN : results.getFirst().score();
         return new QuestionOutcome(question.id(), question.category(), question.primarySourceType(),
-                question.primarySource(), question.offTopic(), rank, topScore, firstCorrectScore, top);
+                question.primarySource(), question.offTopic(), rank, topScore, firstCorrectScore, top, latencyMillis);
     }
 }

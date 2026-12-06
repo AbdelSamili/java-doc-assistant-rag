@@ -27,14 +27,15 @@ public final class ComparisonReportWriter {
     }
 
     private static void settingsTable(StringBuilder md, List<ExperimentSummary> summaries) {
-        md.append("## Index\n\n| Réglage | Mots | Chevauchement | Modèle | Chunks | Indexation | Taille | Mots médian / max | > limite du modèle |\n")
-                .append("|---|---|---|---|---|---|---|---|---|\n");
+        md.append("## Index\n\n| Réglage | Index | Mots | Chevauchement | Modèle | Style guide | Chunks | Indexation | Taille | Mots médian / max | > limite du modèle |\n")
+                .append("|---|---|---|---|---|---|---|---|---|---|---|\n");
         for (ExperimentSummary summary : summaries) {
             var experiment = summary.experiment();
             var stats = summary.statistics();
-            md.append(String.format(Locale.ROOT, "| %s | %d-%d | %.0f %% | %s | %d | %d s | %.1f Mo | %d / %d | %.1f %% (> %d tokens) |%n",
-                    experiment.name(), experiment.chunkMinWords(), experiment.chunkMaxWords(),
-                    experiment.overlapRatio() * 100, experiment.model().displayName(), stats.chunks(),
+            md.append(String.format(Locale.ROOT, "| %s | %s | %d-%d | %.0f %% | %s | %s | %d | %d s | %.1f Mo | %d / %d | %.1f %% (> %d tokens) |%n",
+                    experiment.name(), experiment.index(), experiment.chunkMinWords(), experiment.chunkMaxWords(),
+                    experiment.overlapRatio() * 100, experiment.model().displayName(),
+                    Boolean.TRUE.equals(experiment.mergeStyleGuideSections()) ? "fusionné" : "séparé", stats.chunks(),
                     summary.buildTime().toSeconds(), summary.indexBytes() / 1_048_576.0, stats.medianWords(),
                     stats.maxWords(), stats.overLimitShare() * 100, stats.maxTokens()));
         }
@@ -42,13 +43,16 @@ public final class ComparisonReportWriter {
     }
 
     private static void metricsTable(StringBuilder md, List<ExperimentSummary> summaries) {
-        md.append("## Métriques globales (questions avec réponse)\n\n| Réglage | Questions | Hit@1 | Hit@3 | Hit@5 | MRR@10 |\n")
-                .append("|---|---|---|---|---|---|\n");
+        md.append("## Métriques globales (questions avec réponse)\n\n")
+                .append("| Réglage | Stockage | Recherche | Questions | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Latence moy. / méd. / max |\n")
+                .append("|---|---|---|---|---|---|---|---|---|\n");
         for (ExperimentSummary summary : summaries) {
             var metrics = summary.result().total();
-            md.append(String.format(Locale.ROOT, "| %s | %d | %s | %s | %s | %.3f |%n", summary.experiment().name(),
-                    metrics.questions(), percent(metrics.hitAt1()), percent(metrics.hitAt3()),
-                    percent(metrics.hitAt5()), metrics.mrr()));
+            var latency = summary.result().latency();
+            md.append(String.format(Locale.ROOT, "| %s | %s | %s | %d | %s | %s | %s | %.3f | %.0f / %.0f / %.0f ms |%n",
+                    summary.experiment().name(), summary.store(), summary.pipeline(), metrics.questions(),
+                    percent(metrics.hitAt1()), percent(metrics.hitAt3()), percent(metrics.hitAt5()), metrics.mrr(),
+                    latency.meanMillis(), latency.medianMillis(), latency.maxMillis()));
         }
         md.append('\n');
     }
@@ -57,7 +61,7 @@ public final class ComparisonReportWriter {
             Function<ExperimentSummary, Map<String, RetrievalMetrics>> groups) {
         var keys = new TreeSet<String>();
         summaries.forEach(summary -> keys.addAll(groups.apply(summary).keySet()));
-        md.append("## ").append(title).append(" (Hit@1 / Hit@5 / MRR)\n\n| Groupe | n |");
+        md.append("## ").append(title).append(" (Hit@1 / Hit@3 / Hit@5 / MRR)\n\n| Groupe | n |");
         summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
         md.append("\n|---|---|").append("---|".repeat(summaries.size())).append('\n');
         for (String key : keys) {
@@ -66,8 +70,8 @@ public final class ComparisonReportWriter {
             md.append("| ").append(key).append(" | ").append(count).append(" |");
             for (ExperimentSummary summary : summaries) {
                 var metrics = groups.apply(summary).get(key);
-                md.append(metrics == null ? " – |" : String.format(Locale.ROOT, " %s / %s / %.2f |",
-                        percent(metrics.hitAt1()), percent(metrics.hitAt5()), metrics.mrr()));
+                md.append(metrics == null ? " – |" : String.format(Locale.ROOT, " %s / %s / %s / %.2f |",
+                        percent(metrics.hitAt1()), percent(metrics.hitAt3()), percent(metrics.hitAt5()), metrics.mrr()));
             }
             md.append('\n');
         }

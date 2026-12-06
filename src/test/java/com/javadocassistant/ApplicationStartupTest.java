@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.javadocassistant.config.AssistantProperties;
 import com.javadocassistant.config.AssistantProperties.LlmProvider;
 import com.javadocassistant.config.StoreKind;
+import com.javadocassistant.retrieval.RetrievalPipeline;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,6 +27,14 @@ class ApplicationStartupTest {
     void testProfileUsesTheInMemoryStoreWithoutPgvectorCheck() {
         assertThat(properties.store()).isEqualTo(StoreKind.MEMORY);
         assertThat(context.containsBean("pgVectorStartupCheck")).isFalse();
+    }
+
+    @Test
+    void retrievalPipelineIsBuiltFromTheDefaultConfiguration() {
+        var pipeline = context.getBean(RetrievalPipeline.class);
+
+        assertThat(properties.retrieval().hybrid().enabled()).isFalse();
+        assertThat(pipeline.describe()).isEqualTo("vectorielle → max 2/section → MMR λ=0.70");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.javadocassistant.evaluation;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -51,6 +52,22 @@ public record EvaluationResult(List<QuestionOutcome> outcomes) {
     /** Meilleur score des questions hors sujet. */
     public List<Double> offTopicTopScores() {
         return outcomes.stream().filter(QuestionOutcome::offTopic).map(QuestionOutcome::topScore).toList();
+    }
+
+    /** Latence moyenne et médiane par question (toutes les questions, hors sujet comprises). */
+    public Latency latency() {
+        var values = outcomes.stream().mapToDouble(QuestionOutcome::latencyMillis).sorted().toArray();
+        if (values.length == 0) {
+            return new Latency(0, 0, 0);
+        }
+        double mean = Arrays.stream(values).average().orElse(0);
+        double median = values.length % 2 == 1 ? values[values.length / 2]
+                : (values[values.length / 2 - 1] + values[values.length / 2]) / 2;
+        return new Latency(mean, median, values[values.length - 1]);
+    }
+
+    /** Latence d'une recherche, en millisecondes. */
+    public record Latency(double meanMillis, double medianMillis, double maxMillis) {
     }
 
     private Map<String, RetrievalMetrics> groupBy(Function<QuestionOutcome, String> key) {

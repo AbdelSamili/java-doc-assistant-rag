@@ -9,6 +9,7 @@ import java.util.List;
  * @param topScore          score du premier passage, qu'il soit correct ou non
  * @param firstCorrectScore score du premier passage correct, NaN s'il n'y en a pas
  * @param topResults        identifiants et citations des premiers passages, pour analyser les échecs
+ * @param latencyMillis     durée de la recherche (embedding de la question compris), en millisecondes
  */
 public record QuestionOutcome(
         String id,
@@ -19,7 +20,8 @@ public record QuestionOutcome(
         int rank,
         double topScore,
         double firstCorrectScore,
-        List<String> topResults) {
+        List<String> topResults,
+        double latencyMillis) {
 
     public QuestionOutcome {
         topResults = List.copyOf(topResults);

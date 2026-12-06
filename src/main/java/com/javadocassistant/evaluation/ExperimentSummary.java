@@ -8,7 +8,9 @@ import java.time.Duration;
  *
  * @param buildTime  durée de la dernière construction de l'index (lecture des sources, découpage, embeddings)
  * @param indexBytes taille de {@code embeddings.json}
+ * @param store      stockage interrogé (memory ou pgvector)
+ * @param pipeline   description de la chaîne de recherche (hybride, dédoublonnage, MMR)
  */
 public record ExperimentSummary(Experiment experiment, IndexStatistics statistics, Duration buildTime,
-        long indexBytes, EvaluationResult result) {
+        long indexBytes, String store, String pipeline, EvaluationResult result) {
 }

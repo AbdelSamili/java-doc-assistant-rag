@@ -8,8 +8,9 @@ import java.util.List;
  *
  * @param minSectionWords une section plus courte est fusionnée avec la suivante du même chapitre (0 : jamais)
  * @param ignoredTitles   titres de chapitre ou de section écartés (index, bibliographie, table des matières...)
+ * @param mergeStyleGuideSections fusionner aussi les sections courtes du style guide ; faux : une règle = une section
  */
-public record SectionParameters(int minSectionWords, List<String> ignoredTitles) {
+public record SectionParameters(int minSectionWords, List<String> ignoredTitles, boolean mergeStyleGuideSections) {
 
     public SectionParameters {
         if (minSectionWords < 0) {
@@ -19,6 +20,7 @@ public record SectionParameters(int minSectionWords, List<String> ignoredTitles)
     }
 
     public static SectionParameters from(AssistantProperties.Ingestion ingestion) {
-        return new SectionParameters(ingestion.minSectionWords(), ingestion.ignoredSections());
+        return new SectionParameters(ingestion.minSectionWords(), ingestion.ignoredSections(),
+                ingestion.mergeStyleGuideSections());
     }
 }

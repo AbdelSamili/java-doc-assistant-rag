@@ -22,11 +22,11 @@ class SearchRunner implements ApplicationRunner {
 
     private static final int PREVIEW_CHARS = 220;
 
-    private final VectorSearchService searchService;
+    private final RetrievalPipeline searchService;
     private final int defaultK;
     private final PrintStream out = System.out;
 
-    SearchRunner(VectorSearchService searchService, AssistantProperties properties) {
+    SearchRunner(RetrievalPipeline searchService, AssistantProperties properties) {
         this.searchService = searchService;
         this.defaultK = properties.retrieval().defaultK();
     }

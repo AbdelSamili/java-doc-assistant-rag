@@ -40,9 +40,20 @@ assistant:
   retrieval:
     default-k: 5
     min-score: ${RETRIEVAL_MIN_SCORE:0.45}        # similarité cosinus minimale (seuil mesuré, voir docs/RESULTS.md)
+    # Étape 3b (voir docs/RESULTS.md) : chaque étape s'active ou se désactive séparément.
+    hybrid:                                       # vecteur + plein texte PostgreSQL (text_tsv), fusion RRF ; exige pgvector
+      enabled: ${RETRIEVAL_HYBRID:false}            # mesuré : fait perdre 3 questions au rang 1 (docs/RESULTS.md)
+      vector-candidates: 30
+      text-candidates: 30
+      rrf-k: 60                                   # score RRF = somme de 1 / (rrf-k + rang)
+    diversity:
+      max-per-section: ${RETRIEVAL_MAX_PER_SECTION:2}   # au plus N passages d'une même section (0 : pas de limite)
+      mmr-enabled: ${RETRIEVAL_MMR:true}          # Maximal Marginal Relevance
+      mmr-lambda: 0.7                             # 1 : pertinence seule ; plus bas : plus de diversité
   evaluation:
     dataset: eval/questions.json
     output-dir: data/eval
+    store: memory                                 # stockage interrogé par le profil experiment (pgvector ou memory)
   ingestion:
     chunk-min-words: ${CHUNK_MIN_WORDS:120}   # réglage D, voir docs/RESULTS.md
     chunk-max-words: ${CHUNK_MAX_WORDS:190}
@@ -56,6 +67,7 @@ assistant:
       - head-first-java.pdf
     max-code-block-words: ${MAX_CODE_BLOCK_WORDS:250}   # bloc de code plus long coupé aux lignes vides
     min-section-words: ${MIN_SECTION_WORDS:80}   # section plus courte fusionnée avec la suivante du même chapitre
+    merge-style-guide-sections: false             # style guide : une règle = une section, même courte
     # Chapitres ou sections ignorés (comparaison sans casse, sans numérotation ni parenthèse finale).
     ignored-sections:
       - Bibliography

@@ -2,6 +2,7 @@ package com.javadocassistant.retrieval;
 
 import com.javadocassistant.config.EmbeddingModelKind;
 import com.javadocassistant.ingestion.model.ChunkMetadata;
+import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.store.embedding.CosineSimilarity;
@@ -44,29 +45,60 @@ public final class VectorSearchService {
 
     /** Variante avec un score minimal explicite (l'évaluation demande les résultats sans filtre). */
     public List<SearchResult> search(String question, int k, double minCosine) {
+        requireValid(question, k);
+        return matches(embedQuestion(question), k, minCosine).stream().map(VectorSearchService::toResult).toList();
+    }
+
+    /** Embedding de la question, avec le préfixe de requête propre au modèle (bge). */
+    public Embedding embedQuestion(String question) {
+        if (question == null || question.isBlank()) {
+            throw new IllegalArgumentException("La question est vide");
+        }
+        return embeddingModel.embed(modelKind.queryText(question.strip())).content();
+    }
+
+    /** Les {@code n} passages les plus proches de l'embedding donné, sans filtre de score, avec leur embedding. */
+    public List<Candidate> candidates(Embedding queryEmbedding, int n) {
+        if (n <= 0) {
+            throw new IllegalArgumentException("n doit être > 0 : " + n);
+        }
+        return matches(queryEmbedding, n, -1.0).stream().map(VectorSearchService::toCandidate).toList();
+    }
+
+    private List<EmbeddingMatch<TextSegment>> matches(Embedding queryEmbedding, int k, double minCosine) {
+        var request = EmbeddingSearchRequest.builder()
+                .queryEmbedding(queryEmbedding)
+                .maxResults(k)
+                .minScore(RelevanceScore.fromCosineSimilarity(Math.max(-1.0, minCosine)))
+                .build();
+        return store().search(request).matches();
+    }
+
+    private static void requireValid(String question, int k) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("La question est vide");
         }
         if (k <= 0) {
             throw new IllegalArgumentException("k doit être > 0 : " + k);
         }
-        var queryEmbedding = embeddingModel.embed(modelKind.queryText(question.strip())).content();
-        var request = EmbeddingSearchRequest.builder()
-                .queryEmbedding(queryEmbedding)
-                .maxResults(k)
-                .minScore(RelevanceScore.fromCosineSimilarity(Math.max(-1.0, minCosine)))
-                .build();
-        return store().search(request).matches().stream().map(VectorSearchService::toResult).toList();
+    }
+
+    private static Candidate toCandidate(EmbeddingMatch<TextSegment> match) {
+        var segment = match.embedded();
+        return new Candidate(idOf(match), segment.text(), SourceReference.from(segment.metadata()), match.embedding());
     }
 
     private static SearchResult toResult(EmbeddingMatch<TextSegment> match) {
         // Les deux stockages renvoient (cos + 1) / 2 : on revient à la similarité cosinus.
         double cosine = CosineSimilarity.fromRelevanceScore(match.score());
         var segment = match.embedded();
-        // PGVector impose des UUID : l'id lisible du chunk est alors dans la métadonnée chunk_id.
-        var chunkId = segment.metadata().getString(ChunkMetadata.CHUNK_ID);
-        var id = chunkId != null ? chunkId : match.embeddingId();
-        return new SearchResult(id, cosine, segment.text(), SourceReference.from(segment.metadata()));
+        return new SearchResult(idOf(match), cosine, segment.text(), SourceReference.from(segment.metadata()));
+    }
+
+    /** PGVector impose des UUID : l'id lisible du chunk est alors dans la métadonnée chunk_id. */
+    private static String idOf(EmbeddingMatch<TextSegment> match) {
+        var chunkId = match.embedded().metadata().getString(ChunkMetadata.CHUNK_ID);
+        return chunkId != null ? chunkId : match.embeddingId();
     }
 
     private EmbeddingStore<TextSegment> store() {

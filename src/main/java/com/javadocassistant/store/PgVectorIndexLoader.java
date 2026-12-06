@@ -56,7 +56,8 @@ public final class PgVectorIndexLoader {
         var manifest = new ManifestStore(paths.manifest()).load().orElseThrow();
 
         var current = infoRepository.read();
-        if (!forceReload && current.isPresent() && current.get().matches(manifest)
+        boolean currentSchema = current.isPresent() && schema.hasCurrentVersion(dataSource);
+        if (!forceReload && currentSchema && current.get().matches(manifest)
                 && infoRepository.rowCount() == manifest.chunkCount()) {
             log.info("PGVector à jour : la table {} contient déjà l'index du {} ({} chunks, chargé le {})."
                     + " --assistant.pgvector.reload=true pour la vider et la recharger.",
@@ -64,7 +65,8 @@ public final class PgVectorIndexLoader {
             return new LoadResult(false, manifest.chunkCount(), elapsed(start));
         }
         log.info("Chargement PGVector : {} (raison : {})", schema.table(),
-                forceReload ? "rechargement demandé" : current.isEmpty() ? "table absente ou vide" : "index modifié");
+                forceReload ? "rechargement demandé" : current.isEmpty() ? "table absente ou vide"
+                        : !currentSchema ? "structure de table modifiée" : "index modifié");
 
         var rows = InMemoryEntries.all(memoryStore, model.dimension()).stream().map(PgVectorRow::from).toList();
         schema.drop(dataSource);

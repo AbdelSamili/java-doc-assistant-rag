@@ -162,3 +162,155 @@ assistant:
 ```
 
 L'index par défaut `data/index/embeddings.json` a été reconstruit avec ces paramètres (4 279 chunks).
+
+# Étape 3b, partie 1 : style guide, recherche hybride, diversité
+
+Mesures du 2026-12-06, pipeline d'ingestion v4, **avec PGVector** (une table par index,
+`java_chunks_exp_<index>`), même jeu de 52 questions (45 avec réponse, dont 5 paraphrasées, et 7 hors
+sujet), top 10 sans seuil. Chaque ligne ajoute une amélioration à la précédente. Le reranker, le réglage E
+(bge-small avec des chunks de 120-190 mots) et le seuil de refus seront traités dans la partie 2.
+
+Reproduire (Docker requis) :
+
+```bat
+docker compose up -d
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D3-l05,D3-s1,D1-div"
+```
+
+**Taille de l'échantillon** : sur 45 questions, une question vaut 2,2 points de Hit@k ; sur les 5
+paraphrasées, elle en vaut 20. **Un écart de 1 ou 2 questions n'est pas significatif.** Seules des
+tendances cohérentes (plusieurs questions dans le même sens, avec une cause identifiée) sont retenues.
+
+## Ce qui a changé
+
+1. **Style guide sans fusion** (`assistant.ingestion.merge-style-guide-sections: false`) : chaque règle
+   du Google Java Style Guide reste une section, même courte. On passe de 47 à 82 chunks, 69 mots en
+   médiane (4 314 chunks au total). Les livres gardent la fusion des sections de moins de 80 mots.
+2. **Recherche hybride** (`assistant.retrieval.hybrid`) : la recherche vectorielle donne 30 candidats et
+   la recherche plein texte PostgreSQL 30 autres. Les deux classements sont fusionnés par Reciprocal Rank
+   Fusion (`ReciprocalRankFusion`) : chaque passage reçoit la somme des 1 / (60 + rang).
+   - La requête plein texte relie les mots par OU : `plainto_tsquery` exigeait tous les mots, ce qui
+     écartait presque tout pour une question en langue naturelle.
+   - La colonne `text_tsv` indexe maintenant les titres de chapitre et de section (poids A) en plus du texte
+     (poids D). C'est le pendant du chemin « titre › chapitre › section » que l'on ajoute au texte avant
+     de calculer son embedding (schéma v2, rechargé automatiquement).
+3. **Diversité** (`assistant.retrieval.diversity`) : au plus 2 passages par section
+   (`SectionDeduplicator`), puis MMR avec λ = 0,7 (`MaximalMarginalRelevance`).
+   - La pertinence utilisée par MMR est le score de l'étape précédente, ramené sur [0, 1].
+   - La redondance est le cosinus maximal avec les passages déjà choisis.
+4. Le score renvoyé reste toujours la **similarité cosinus** avec la question, calculée aussi pour les
+   passages trouvés par le plein texte. Le seuil `min-score` garde donc le même sens.
+
+## Tableau incrémental
+
+| Réglage | Ajout | Hit@1 | Hit@3 | Hit@5 | MRR@10 | Latence moy. / méd. |
+|---|---|---|---|---|---|---|
+| D (référence) | vectorielle, style guide fusionné | 84 % | 93 % | 93 % | 0,885 | 113 / 110 ms |
+| **D1** | + style guide sans fusion | **89 %** | **96 %** | **96 %** | **0,922** | 110 / 107 ms |
+| D2 | + hybride RRF (30 + 30, k = 60) | 82 % | 93 % | 93 % | 0,863 | 167 / 167 ms |
+| D3 | + max 2/section + MMR λ 0,7 | 82 % | 91 % | 93 % | 0,865 | 171 / 172 ms |
+| **D1-div** (hors série) | D1 + max 2/section + MMR λ 0,7, sans hybride | **89 %** | **96 %** | **96 %** | 0,919 | 114 / 110 ms |
+
+D mesuré dans PGVector redonne exactement les chiffres de l'étape 3a en mémoire (84 %, 0,885) : le
+changement de stockage ne biaise pas la comparaison.
+
+Sensibilité (paramètres réglés sur le jeu lui-même, donc à lire avec prudence) : D3 avec λ = 0,5 donne
+0,863 de MRR et 91 % de Hit@5. Avec au plus 1 passage par section, il donne 0,867 et 93 %. Aucune
+variante ne rattrape D1.
+
+### Par type de source (Hit@1 / Hit@3 / Hit@5 / MRR)
+
+| Type | n | D | D1 | D2 | D3 | D1-div |
+|---|---|---|---|---|---|---|
+| book | 35 | 89 % / 94 % / 94 % / 0,91 | 89 % / 94 % / 94 % / 0,91 | 83 % / 94 % / 94 % / 0,87 | 83 % / 91 % / 94 % / 0,87 | 89 % / 94 % / 94 % / 0,91 |
+| official-doc (dev.java) | 5 | 100 % / 100 % / 100 % / 1,00 | 100 % / 100 % / 100 % / 1,00 | 100 % / 100 % / 100 % / 1,00 | 100 % / 100 % / 100 % / 1,00 | 100 % / 100 % / 100 % / 1,00 |
+| style-guide | 5 | 40 % / 80 % / 80 % / 0,57 | **80 % / 100 % / 100 % / 0,90** | 60 % / 80 % / 80 % / 0,70 | 60 % / 80 % / 80 % / 0,70 | 80 % / 100 % / 100 % / 0,90 |
+
+### Questions paraphrasées (Hit@1 / Hit@3 / Hit@5 / MRR)
+
+| Groupe | n | D | D1 | D2 | D3 | D1-div |
+|---|---|---|---|---|---|---|
+| Vocabulaire des titres | 40 | 90 % / 98 % / 98 % / 0,93 | 95 % / 100 % / 100 % / 0,98 | 88 % / 98 % / 98 % / 0,91 | 88 % / 95 % / 98 % / 0,91 | 95 % / 100 % / 100 % / 0,98 |
+| **Paraphrasées** | 5 | 40 % / 60 % / 60 % / 0,50 | 40 % / 60 % / 60 % / 0,50 | 40 % / 60 % / 60 % / 0,47 | 40 % / 60 % / 60 % / 0,47 | 40 % / 60 % / 60 % / 0,47 |
+
+Aucune des trois améliorations ne change la catégorie paraphrasée : para-03 (méthode de 200 lignes) et
+para-05 (empêcher la modification d'un objet) restent hors du top 10 partout. Le plein texte ne peut pas
+aider : le problème est justement que la question n'emploie pas les mots du passage. La partie 2
+(reranker), ou une reformulation de la question par le LLM, est la piste pour cette catégorie.
+
+## Analyse
+
+**1. Style guide sans fusion : gain net, à l'endroit attendu.** Seules deux questions changent, et ce sont
+les deux qui étaient visées :
+- sg-04 (constantes) passe d'absente à rang 1 : la règle 5.2.4 n'est plus noyée avec 5.2.5 à 5.2.8 ;
+- sg-01 passe du rang 3 au rang 1.
+
+Deux questions, c'est sous le seuil de signification statistique. Le gain est pourtant retenu : il
+s'explique par le mécanisme visé et ne fait rien perdre ailleurs (aucune autre question ne bouge). Le style
+guide passe de 40 % à 80 % en Hit@1.
+
+**2. Recherche hybride : elle dégrade, de façon cohérente.** Par rapport à D1, D2 :
+- gagne 2 questions : jbg-06 passe du rang 2 au rang 1, para-01 aussi ;
+- en perd 6 : hfdp-05, ej-03, cc-03 et para-04 passent du rang 1 au rang 3, sg-01 du rang 1 au rang 2,
+  et sg-03 sort du top 10 (il était au rang 2).
+
+Le bilan net est de −3 questions au rang 1 et de −0,06 de MRR. Le détail montre la cause. Le plein texte
+remonte des passages qui répètent les mots de la question sans traiter le sujet, par exemple « Clean Code,
+J1: Avoid Long Import Lists by Using Wildcards » pour une question du style guide sur les imports
+génériques, ou « Nonthread-Safe Classes » pour le Singleton multithread. Avec RRF, un passage classé 1er
+en plein texte et absent du top 30 vectoriel obtient 1/61. Un passage classé 1er en vecteur et absent du
+plein texte obtient exactement le même score. Le lexical pèse donc autant que le sens, alors qu'il est
+nettement moins précis sur ce corpus.
+
+Un premier essai sans les titres dans `text_tsv` donnait pire : 76 % de Hit@1. Les indexer est une
+correction de principe, pas un réglage sur le jeu ; elle a réduit l'écart sans l'inverser. Le jeu favorise
+déjà le vocabulaire des titres, que la recherche vectorielle capte grâce au chemin ajouté au texte embarqué :
+le plein texte n'apporte donc presque rien de nouveau ici. L'hybride reste disponible
+(`RETRIEVAL_HYBRID=true`) pour un autre corpus ou un autre jeu de questions (noms de classes, d'API ou de
+méthodes exacts), où la recherche lexicale est en général plus utile.
+
+**3. Dédoublonnage et MMR : neutres sur les métriques, utiles pour la génération.** Hit@k et MRR ne
+regardent que le premier passage correct. Les ajouter à D1 ne change qu'une question (para-01, du rang 2
+au rang 3). Mais le top 5 devient plus varié (moyenne sur les 52 questions, sections comptées d'après la
+citation) :
+
+| Réglage | Sections distinctes dans le top 5 | Sources distinctes dans le top 5 |
+|---|---|---|
+| D1 | 3,63 | 1,77 |
+| D1-div | 4,15 | 2,02 |
+| D2 (hybride) | 3,13 | 1,67 |
+| D3 (hybride + diversité) | 3,96 | 1,94 |
+
+Pour la génération (étape 4), cinq passages qui couvrent plus de sections et de livres valent mieux que
+trois morceaux de la même section. Le coût est d'environ 4 ms par question.
+
+**4. Latence.** La recherche vectorielle seule prend environ 110 ms par question. Ce temps comprend
+l'embedding de la question et l'ouverture d'une connexion PostgreSQL par requête (`PGSimpleDataSource`,
+sans pool). Il comprend aussi le parcours exact des 4 314 vecteurs choisi par PostgreSQL avec
+`ef_search=100`. L'hybride ajoute environ 55 ms : une seconde requête, donc une seconde connexion, puis
+la lecture et l'analyse de 30 vecteurs au format texte. La diversité ajoute moins de 5 ms. Toutes les
+lignes sont mesurées de la même façon, après une question d'échauffement non comptée. Un pool de connexions
+réduirait les valeurs absolues sans changer la comparaison.
+
+**5. Effet sur le seuil.** En hybride, le premier passage peut venir du plein texte avec un cosinus faible :
+le meilleur score d'une question avec réponse descend à 0,326 (contre 0,416 en D1). Le seuil de 0,45
+écarterait alors des réponses. C'est une raison de plus de ne pas activer l'hybride par défaut. L'étude du
+seuil est prévue dans la partie 2.
+
+## Pipeline retenu après la partie 1
+
+D1-div : style guide sans fusion, recherche vectorielle, au plus 2 passages par section, MMR λ = 0,7.
+Il égale le meilleur Hit@k et pratiquement le meilleur MRR (0,919 contre 0,922 pour D1, une seule
+question décalée d'un rang), avec un top 5 plus varié.
+
+```yaml
+assistant:
+  ingestion: { merge-style-guide-sections: false }
+  retrieval:
+    hybrid:    { enabled: false, vector-candidates: 30, text-candidates: 30, rrf-k: 60 }   # RETRIEVAL_HYBRID
+    diversity: { max-per-section: 2, mmr-enabled: true, mmr-lambda: 0.7 }               # RETRIEVAL_MAX_PER_SECTION, RETRIEVAL_MMR
+```
+
+Chaque étape s'active ou se désactive par configuration. La table principale `java_chunks` a été
+rechargée avec l'index v4 (4 314 chunks). Le contrôle `store-check` donne 5/5 questions avec le même
+top 5 en mémoire et dans PGVector.

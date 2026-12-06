@@ -50,7 +50,9 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait**)
    2b. Base vectorielle PGVector (Docker), chargée depuis l'index JSON, colonne tsvector + GIN (**fait**)
 3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**3a fait** : recherche,
-   jeu d'évaluation, comparaison de 4 réglages, voir `docs/RESULTS.md`)
+   jeu d'évaluation, comparaison de 4 réglages, voir `docs/RESULTS.md` ; **3b partie 1 faite** : style guide
+   sans fusion, hybride RRF, dédoublonnage + MMR, expériences PGVector avec latence ; **partie 2 à faire** :
+   reranker cross-encoder ONNX, réglage E bge-small 120-190 mots, seuil de refus cosinus vs reranker, rapport)
 4. Génération : prompt en 5 sections, client Gemini et client mock
 5. API REST (`api/`) + service d'orchestration
 6. Frontend React + Vite dans `frontend/`
@@ -100,6 +102,26 @@ encore 256 tokens. Head First Design Patterns : mise en page riche, le code des 
 - Résultat : réglage D (120-190 mots, sans chevauchement, MiniLM) retenu, Hit@1 84 %, MRR 0,885.
   Les questions paraphrasées tombent à Hit@5 60 % : la recherche suit les mots plus que le sens.
 
+## Recherche, étape 3b partie 1
+
+- `RetrievalPipeline` (bean utilisé par `SearchRunner`) : candidats vectoriels → [hybride : plein texte +
+  `ReciprocalRankFusion`] → [`SectionDeduplicator`] → [`MaximalMarginalRelevance`] → top k → filtre cosinus.
+  Le score renvoyé est toujours le cosinus (recalculé pour les passages du plein texte). Sans hybride ni
+  diversité, c'est exactement `VectorSearchService.search`. Modèle commun : `Candidate`, `RankedCandidate`,
+  interface `TextSearch` (implémentée par `store/FullTextSearch`, absente en `store=memory` : hybride ignoré
+  avec un avertissement).
+- Config `assistant.retrieval.hybrid` (`enabled`, `vector-candidates`, `text-candidates`, `rrf-k`) et
+  `assistant.retrieval.diversity` (`max-per-section`, `mmr-enabled`, `mmr-lambda`) ; absentes = désactivées.
+  `assistant.ingestion.merge-style-guide-sections` (défaut false : une règle = une section).
+- **Défaut retenu (D1-div)** : style guide séparé, hybride **désactivé** (fait perdre 3 questions au rang 1),
+  max 2/section + MMR λ 0,7. Hit@1 89 %, MRR 0,919, ≈ 110 ms/question.
+- Expériences : `assistant.evaluation.store` (pgvector dans le profil experiment : table
+  `<table>_exp_<index>` par index, la table principale n'est pas touchée ; memory refuse l'hybride).
+  `Experiment` accepte `index` (index partagé, défaut = nom), `merge-style-guide-sections` (défaut true),
+  `hybrid`, `diversity`. Latence mesurée par question après une requête d'échauffement.
+- Piège de mise en œuvre : `@Lazy` sur un paramètre de type classe `final` (ex. `VectorSearchService`) fait
+  échouer Spring (proxy CGLIB impossible) ; `ApplicationStartupTest` construit le pipeline pour le détecter.
+
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
 à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
 
@@ -114,6 +136,10 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   `InMemoryEntries`, `PgVectorRow` (UUID v3 dérivé de `sourceId#n`, id lisible dans `chunk_id`),
   `FullTextSearch`, `StoreCheckRunner` (profil `store-check`).
 - `VectorSearchService` renvoie `chunk_id` comme id s'il existe : mêmes ids dans les deux stockages.
+- Schéma v2 (`PgVectorSchema.SCHEMA_VERSION`, en commentaire de table) : `text_tsv` = chapitre + section
+  (poids A) + texte (poids D) ; une table d'une autre version est rechargée par `PgVectorIndexLoader`.
+  **Changer la structure des tables = changer `SCHEMA_VERSION`.** `FullTextSearch` relie les mots par OU
+  et renvoie texte + embedding (`embedding::text` parsé).
 - `has_code` reste du texte : `Metadata` LangChain4j refuse les booléens. Dates de `_info` à la microseconde
   (le manifeste est à la nanoseconde : comparer avec `truncatedTo(MICROS)`).
 - `hnsw.ef_search=100` : à 4 279 lignes PostgreSQL préfère un parcours exact (plus rapide) ; à 40 il prend
@@ -155,8 +181,11 @@ docker compose exec pgvector psql -U javadoc -d javadoc
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health
+:: expériences étape 3b (tables PGVector par index)
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D1-div"
 
-:: sans Docker : index JSON en mémoire ; experiment est toujours en mémoire
+:: sans Docker : index JSON en mémoire (sans recherche hybride)
 set ASSISTANT_STORE=memory
-mvn spring-boot:run -Dspring-boot.run.profiles=experiment
+set EVALUATION_STORE=memory
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=A,B,C,D"
 ```

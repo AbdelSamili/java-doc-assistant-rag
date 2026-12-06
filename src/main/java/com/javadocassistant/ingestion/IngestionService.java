@@ -51,7 +51,7 @@ import org.springframework.stereotype.Service;
 public class IngestionService {
 
     /** À incrémenter quand le traitement des sources change, pour forcer la reconstruction. */
-    static final int PIPELINE_VERSION = 3;
+    static final int PIPELINE_VERSION = 4;
     private static final int SAMPLE_SIZE = 3;
     private static final int READER_THREADS = 4;
     private static final Logger log = LoggerFactory.getLogger(IngestionService.class);

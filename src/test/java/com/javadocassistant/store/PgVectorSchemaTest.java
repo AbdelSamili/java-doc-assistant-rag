@@ -18,7 +18,9 @@ class PgVectorSchemaTest {
                 .contains("embedding vector(384) NOT NULL")
                 .contains("chunk_id text NOT NULL UNIQUE", "source_type text NOT NULL", "page_start text NULL",
                         "pdf_page_start integer NULL", "url text NULL", "has_code text NOT NULL")
-                .contains("text_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', coalesce(text, ''))) STORED")
+                .contains("text_tsv tsvector GENERATED ALWAYS AS (setweight(to_tsvector('english', coalesce(chapter, '')"
+                        + " || ' ' || coalesce(section, '')), 'A') || setweight(to_tsvector('english',"
+                        + " coalesce(text, '')), 'D')) STORED")
                 .contains("CREATE TABLE IF NOT EXISTS java_chunks_info");
     }
 

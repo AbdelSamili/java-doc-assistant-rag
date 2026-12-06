@@ -136,7 +136,7 @@ class IngestionServiceTest {
     private IngestionService service(boolean forceRebuild, int minSectionWords, List<String> ignoredSections) {
         var settings = new AssistantProperties.Ingestion(60, 120, 0.15, 0.10, 4, forceRebuild,
                 Map.of("fake-book", "The Fake Widget Book"), List.of("unreadable-book.pdf"), minSectionWords,
-                ignoredSections, 250);
+                ignoredSections, 250, false);
         return new IngestionService(settings, corpus, paths, EmbeddingModelKind.ALL_MINILM_L6_V2, embeddingModel);
     }
 

@@ -1,6 +1,7 @@
 # Profil de comparaison des réglages : construit un index par réglage dans data/index/<nom>/,
 # l'évalue sur eval/questions.json, écrit data/eval/<nom>/results.json et data/eval/comparison.md.
 # Option : --experiments=A,C pour n'en lancer que certains.
+# Étape 3b : --experiments=D,D1,D2,D3 (Docker requis : chaque index a sa table PGVector <table>_exp_<index>).
 spring:
   main:
     web-application-type: none
@@ -12,10 +13,36 @@ logging:
     org.apache.fontbox: error
 
 assistant:
-  # Chaque réglage construit et interroge son propre index JSON : pas besoin de PGVector.
+  # La table principale n'est pas utilisée : chaque index est chargé dans sa propre table PGVector.
   store: memory
+  evaluation:
+    store: ${EVALUATION_STORE:pgvector}           # memory : sans Docker, mais sans recherche hybride
+  # Par défaut : style guide fusionné, recherche vectorielle seule (réglages de l'étape 3a).
   experiments:
     - { name: A, chunk-min-words: 300, chunk-max-words: 500, overlap-ratio: 0.15, model: all-minilm-l6-v2 }
     - { name: B, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.15, model: all-minilm-l6-v2 }
     - { name: C, chunk-min-words: 250, chunk-max-words: 380, overlap-ratio: 0.15, model: bge-small-en-v15 }
     - { name: D, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2 }
+    # Étape 3b : chaque ligne ajoute une amélioration à la précédente (D1, D2, D3 partagent l'index D1).
+    - { name: D1, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false }
+    - { name: D2, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false,
+        hybrid: { enabled: true, vector-candidates: 30, text-candidates: 30, rrf-k: 60 } }
+    - { name: D3, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false,
+        hybrid: { enabled: true, vector-candidates: 30, text-candidates: 30, rrf-k: 60 },
+        diversity: { max-per-section: 2, mmr-enabled: true, mmr-lambda: 0.7 } }
+    # Sensibilité (réglée sur le jeu d'évaluation lui-même : à lire avec prudence).
+    - { name: D3-l05, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false,
+        hybrid: { enabled: true, vector-candidates: 30, text-candidates: 30, rrf-k: 60 },
+        diversity: { max-per-section: 2, mmr-enabled: true, mmr-lambda: 0.5 } }
+    - { name: D3-s1, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false,
+        hybrid: { enabled: true, vector-candidates: 30, text-candidates: 30, rrf-k: 60 },
+        diversity: { max-per-section: 1, mmr-enabled: true, mmr-lambda: 0.7 } }
+    # Diversité sans hybride, pour séparer son effet de celui de la fusion RRF.
+    - { name: D1-div, index: D1, chunk-min-words: 120, chunk-max-words: 190, overlap-ratio: 0.0, model: all-minilm-l6-v2,
+        merge-style-guide-sections: false,
+        diversity: { max-per-section: 2, mmr-enabled: true, mmr-lambda: 0.7 } }

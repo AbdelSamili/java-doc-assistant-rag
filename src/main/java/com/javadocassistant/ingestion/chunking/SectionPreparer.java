@@ -2,6 +2,7 @@ package com.javadocassistant.ingestion.chunking;
 
 import com.javadocassistant.ingestion.model.Block;
 import com.javadocassistant.ingestion.model.Section;
+import com.javadocassistant.ingestion.model.SourceType;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,7 +22,8 @@ import java.util.stream.Stream;
  *   <li>coupe une section à partir d'un paragraphe-titre ignoré (ex. bibliographie en fin de chapitre,
  *       sans signet propre) ;</li>
  *   <li>fusionne une section trop courte avec la suivante du même chapitre, ou avec la précédente
- *       si c'est la dernière du chapitre.</li>
+ *       si c'est la dernière du chapitre ; les sections du style guide restent séparées par défaut,
+ *       car chacune porte une règle distincte.</li>
  * </ul>
  */
 public final class SectionPreparer {
@@ -34,11 +36,13 @@ public final class SectionPreparer {
     private static final Pattern NON_ALPHANUMERIC = Pattern.compile("[^\\p{L}\\p{N}]+");
 
     private final int minSectionWords;
+    private final boolean mergeStyleGuideSections;
     private final Set<String> ignoredTitles;
 
     public SectionPreparer(SectionParameters parameters) {
         Objects.requireNonNull(parameters, "parameters");
         this.minSectionWords = parameters.minSectionWords();
+        this.mergeStyleGuideSections = parameters.mergeStyleGuideSections();
         this.ignoredTitles = parameters.ignoredTitles().stream()
                 .map(SectionPreparer::normalize)
                 .filter(title -> !title.isEmpty())
@@ -95,6 +99,15 @@ public final class SectionPreparer {
         return section.blocks().stream().mapToInt(Block::wordCount).sum();
     }
 
+    /** Vrai si les deux sections peuvent être fusionnées : même chapitre, et pas une règle du style guide. */
+    private boolean mergeable(Section first, Section second) {
+        if (!mergeStyleGuideSections
+                && (first.sourceType() == SourceType.STYLE_GUIDE || second.sourceType() == SourceType.STYLE_GUIDE)) {
+            return false;
+        }
+        return sameChapter(first, second);
+    }
+
     private static boolean sameChapter(Section first, Section second) {
         return first.sourceId().equals(second.sourceId())
                 && first.title().equals(second.title())
@@ -124,7 +137,7 @@ public final class SectionPreparer {
         private int merged;
 
         void accept(Section section) {
-            if (pending != null && sameChapter(pending, section) && words(pending) < minSectionWords) {
+            if (pending != null && mergeable(pending, section) && words(pending) < minSectionWords) {
                 pending = merge(pending, section);
                 merged++;
                 return;
@@ -142,7 +155,7 @@ public final class SectionPreparer {
             if (pending == null) {
                 return;
             }
-            if (words(pending) < minSectionWords && !result.isEmpty() && sameChapter(result.getLast(), pending)) {
+            if (words(pending) < minSectionWords && !result.isEmpty() && mergeable(result.getLast(), pending)) {
                 result.set(result.size() - 1, merge(result.getLast(), pending));
                 merged++;
             } else {

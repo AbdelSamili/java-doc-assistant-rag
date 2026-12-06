@@ -18,6 +18,11 @@ public final class PgVectorSchema {
 
     /** Configuration de recherche plein texte (racinisation anglaise : « builders » trouve « builder »). */
     public static final String TEXT_SEARCH_CONFIG = "english";
+    /**
+     * Version de la structure des tables, posée en commentaire de la table des chunks : une table d'une
+     * autre version est rechargée. v2 : les titres de chapitre et de section entrent dans {@code text_tsv}.
+     */
+    static final String SCHEMA_VERSION = "java-doc-assistant schema v2";
 
     private static final Pattern TABLE_NAME = Pattern.compile("[a-z_][a-z0-9_]*");
 
@@ -82,8 +87,9 @@ public final class PgVectorSchema {
                     embedding vector(%d) NOT NULL,
                     text text NOT NULL,
                     %s,
-                    text_tsv tsvector GENERATED ALWAYS AS (to_tsvector('%s', coalesce(text, ''))) STORED
-                )""".formatted(table, dimension, String.join(",\n    ", METADATA_COLUMNS), TEXT_SEARCH_CONFIG),
+                    text_tsv tsvector GENERATED ALWAYS AS (%s) STORED
+                )""".formatted(table, dimension, String.join(",\n    ", METADATA_COLUMNS), textVectorExpression()),
+                "COMMENT ON TABLE %s IS '%s'".formatted(table, SCHEMA_VERSION),
                 """
                 CREATE TABLE IF NOT EXISTS %s (
                     id smallint PRIMARY KEY CHECK (id = 1),
@@ -93,6 +99,31 @@ public final class PgVectorSchema {
                     index_created_at timestamptz NULL,
                     loaded_at timestamptz NOT NULL
                 )""".formatted(infoTable()));
+    }
+
+    /**
+     * Texte indexé pour la recherche plein texte : titres de chapitre et de section (poids A), puis texte
+     * (poids D). C'est le pendant du chemin « titre › chapitre › section » ajouté au texte embarqué : sans
+     * lui, le côté lexical ignorerait les mots des titres. Le titre du livre est laissé de côté : « Java »
+     * figurerait alors dans presque toutes les sources.
+     */
+    static String textVectorExpression() {
+        return ("setweight(to_tsvector('%1$s', coalesce(%2$s, '') || ' ' || coalesce(%3$s, '')), 'A')"
+                + " || setweight(to_tsvector('%1$s', coalesce(text, '')), 'D')")
+                .formatted(TEXT_SEARCH_CONFIG, ChunkMetadata.CHAPTER, ChunkMetadata.SECTION);
+    }
+
+    /** Vrai si la table des chunks existe et porte la version de structure actuelle. */
+    public boolean hasCurrentVersion(DataSource dataSource) {
+        try (var connection = dataSource.getConnection();
+                var statement = connection.prepareStatement("SELECT obj_description(to_regclass(?), 'pg_class')")) {
+            statement.setString(1, table);
+            try (var rs = statement.executeQuery()) {
+                return rs.next() && SCHEMA_VERSION.equals(rs.getString(1));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Échec SQL sur PGVector : " + e.getMessage(), e);
+        }
     }
 
     /** Index HNSW (cosinus) sur les vecteurs, GIN sur le texte, B-tree sur les filtres de source. */

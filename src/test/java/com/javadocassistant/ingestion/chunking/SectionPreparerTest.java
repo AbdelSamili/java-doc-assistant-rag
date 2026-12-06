@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class SectionPreparerTest {
 
     private static final List<String> IGNORED = List.of("Index", "Bibliography", "About the Author", "Table of Contents");
-    private final SectionPreparer preparer = new SectionPreparer(new SectionParameters(80, IGNORED));
+    private final SectionPreparer preparer = new SectionPreparer(new SectionParameters(80, IGNORED, false));
 
     @Test
     void shortSectionIsMergedWithTheNextSectionOfTheSameChapter() {
@@ -100,13 +100,51 @@ class SectionPreparerTest {
 
     @Test
     void zeroMinimumDisablesMerging() {
-        var noMerge = new SectionPreparer(new SectionParameters(0, List.of()));
+        var noMerge = new SectionPreparer(new SectionParameters(0, List.of(), false));
         var result = noMerge.prepare(List.of(
                 section("Chapter 1", "A", 5, "alpha"),
                 section("Chapter 1", "B", 5, "beta")));
 
         assertThat(result.sections()).hasSize(2);
         assertThat(result.merged()).isZero();
+    }
+
+    @Test
+    void styleGuideRulesStayInSeparateSectionsEvenWhenShort() {
+        var result = preparer.prepare(List.of(
+                styleGuideSection("4.1.1 Widget braces", 20, "alpha"),
+                styleGuideSection("4.1.2 Widget blocks", 25, "beta"),
+                styleGuideSection("4.1.3 Widget spacing", 15, "gamma")));
+
+        assertThat(result.sections()).extracting(Section::section)
+                .containsExactly("4.1.1 Widget braces", "4.1.2 Widget blocks", "4.1.3 Widget spacing");
+        assertThat(result.merged()).isZero();
+    }
+
+    @Test
+    void styleGuideRulesAreMergedWhenAskedLikeBooks() {
+        var merging = new SectionPreparer(new SectionParameters(80, IGNORED, true));
+        var result = merging.prepare(List.of(
+                styleGuideSection("4.1.1 Widget braces", 20, "alpha"),
+                styleGuideSection("4.1.2 Widget blocks", 25, "beta"),
+                styleGuideSection("4.1.3 Widget spacing", 15, "gamma")));
+
+        assertThat(result.sections()).extracting(Section::section)
+                .containsExactly("4.1.1 Widget braces ; 4.1.2 Widget blocks ; 4.1.3 Widget spacing");
+    }
+
+    @Test
+    void booksAreStillMergedWhenStyleGuideMergingIsOff() {
+        var result = preparer.prepare(List.of(
+                section("Chapter 1", "A", 30, "alpha"),
+                section("Chapter 1", "B", 120, "beta")));
+
+        assertThat(result.sections()).extracting(Section::section).containsExactly("A ; B");
+    }
+
+    private static Section styleGuideSection(String name, int words, String word) {
+        return new Section(SourceType.STYLE_GUIDE, "guide.html", "Fake Style Guide", "4 Widgets", name,
+                "https://example.org/guide.html#" + name.split(" ")[0], paragraphs(words, word));
     }
 
     private static Section section(String chapter, String name, int words, String word) {
