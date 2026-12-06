@@ -10,7 +10,7 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
 5. sources citées (livre + chapitre + page, ou URL).
 
 > État actuel : **ingestion, indexation (index JSON ou PGVector), recherche (étapes 2 à 3b) et
-> génération en console (étape 4 : Gemini, Groq ou mock) et API REST (étape 5) faites**. L'interface reste à coder.
+> génération (étape 4 : Gemini, Groq ou mock), API REST (étape 5) et interface React (étape 6a) faites**.
 
 ## Stack
 
@@ -21,7 +21,7 @@ d'un corpus de livres et de documentation. Chaque réponse suit une structure fi
   depuis l'index `InMemoryEmbeddingStore` sauvegardé en JSON dans `data/index/` ; l'index JSON en
   mémoire (`assistant.store=memory`) reste disponible sans Docker et sert aux tests
 - Génération : Google Gemini ou Groq (adresse compatible OpenAI), ou un mode `mock` hors ligne
-- Interface : React + Vite (dossier `frontend/`, à venir)
+- Interface : React 19 + Vite 8 + TypeScript (dossier `frontend/`), design system dans `design-system/MASTER.md`
 
 ## Corpus : fournissez vos propres fichiers
 
@@ -379,6 +379,59 @@ curl -X POST http://localhost:8080/api/v1/ask -H "Content-Type: application/json
 - Variables : `API_RATE_LIMIT` (10 par fenêtre et par IP), `API_RATE_LIMIT_WINDOW` (1m), `API_RATE_LIMIT_ENABLED`,
   `API_CORS_ORIGIN` (http://localhost:5173).
 
+## Interface web (étape 6a)
+
+Assistant en trois zones sur grand écran : l'historique de la session, la conversation, les sources. Chaque
+réponse est présentée en cinq blocs : explication, bonne pratique, exemple de code, erreurs à éviter, sources.
+Les références [n] sont cliquables et mettent la source en évidence. Le code Java est coloré, avec les numéros
+de ligne et un bouton Copier, et la réponse entière se copie en Markdown.
+Sous chaque réponse : le temps de recherche, le temps du LLM et les jetons. « Inspecter la recherche » montre
+les passages de `/search` avec leurs scores cosinus et reranker. Thèmes clair et sombre. En mode mock, un
+badge « Mode démo » est affiché.
+
+```bat
+:: 1. backend (Docker lancé), en mode démo : aucune clé, aucun quota
+set LLM_PROVIDER=mock
+mvn spring-boot:run
+
+:: 2. interface, dans un second terminal
+cd frontend
+npm install
+npm run dev
+:: puis ouvrir http://localhost:5173
+```
+
+- `VITE_API_URL` : adresse de l'API (défaut `http://localhost:8080`) ; pour la changer, copier
+  `frontend/.env.example` en `frontend/.env.local`. Le backend n'accepte (CORS) que `http://localhost:5173`
+  (`API_CORS_ORIGIN`).
+- `?q=...` dans l'adresse pose la question au chargement **seulement en mode mock** (d'après `/health`) ;
+  avec Gemini ou Groq, le champ est seulement pré-rempli, pour ne pas consommer le quota à chaque rechargement.
+  `?theme=light|dark` force le thème.
+- Erreurs : chaque erreur ProblemDetail a son message et son action. 429 : compte à rebours `Retry-After`.
+  503 : `docker compose up -d`. API arrêtée : « API injoignable ».
+- Le chargement affiche « Recherche dans les sources », puis « Rédaction de la réponse » au bout de 800 ms.
+  L'API ne transmet pas son avancement : ce passage est une minuterie du navigateur, les vraies durées
+  s'affichent sous la réponse.
+
+```bat
+cd frontend
+:: tests (Vitest + Testing Library), vérification des types, build
+npm test
+npm run lint
+npm run build
+:: captures d'écran dans docs/screenshots/ (backend en mock + npm run dev lancés, Chrome installé)
+npm run screenshots
+```
+
+| Grand écran (1440 px), clair | Grand écran, sombre |
+|---|---|
+| ![Réponse, thème clair](docs/screenshots/answer-1440-light.png) | ![Réponse, thème sombre](docs/screenshots/answer-1440-dark.png) |
+| ![Accueil, thème clair](docs/screenshots/empty-1440-light.png) | ![Accueil, thème sombre](docs/screenshots/empty-1440-dark.png) |
+
+| Tablette (768 px) | Mobile (375 px) | Sources sur mobile |
+|---|---|---|
+| ![Tablette](docs/screenshots/answer-768-light.png) | ![Mobile](docs/screenshots/answer-375-dark.png) | ![Panneau des sources](docs/screenshots/sources-sheet-375-light.png) |
+
 ## Tests
 
 ```bat
@@ -406,7 +459,14 @@ src/main/java/com/javadocassistant/
   service/     orchestration question → réponse, profil console ask
   api/         API REST
   config/      propriétés et beans
-frontend/      interface React + Vite (à venir)
+frontend/      interface React + Vite + TypeScript
+  src/api/         client HTTP (VITE_API_URL, délais, annulation, ProblemDetail → ApiError, messages)
+  src/state/       conversation, santé de l'API, thème, points de rupture
+  src/components/  en-tête, historique, réponse en 5 blocs, code, sources, inspecteur, erreurs
+  src/lib/         formatage fr, références [n], export Markdown, suggestions
+  scripts/         captures d'écran (Chrome sans interface, protocole DevTools)
+design-system/ MASTER.md : couleurs, typographie, espacements, règles UX de l'interface
+docs/screenshots/    captures 375 / 768 / 1440 px, clair et sombre
 data/          corpus et index (non versionné)
 docker-compose.yml   PostgreSQL + pgvector (volume local)
 ```

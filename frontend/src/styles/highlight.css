@@ -1,0 +1,45 @@
+/* Coloration syntaxique highlight.js, assortie aux thèmes (jetons --syn-*). */
+.hljs-keyword,
+.hljs-built_in,
+.hljs-selector-tag {
+  color: var(--syn-keyword);
+}
+.hljs-type,
+.hljs-title.class_,
+.hljs-title.class_.inherited__ {
+  color: var(--syn-type);
+}
+.hljs-title.function_,
+.hljs-title {
+  color: var(--syn-function);
+}
+.hljs-title.class_ {
+  color: var(--syn-type);
+}
+.hljs-string,
+.hljs-char,
+.hljs-regexp {
+  color: var(--syn-string);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-variable.constant_ {
+  color: var(--syn-number);
+}
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: var(--syn-meta);
+}
+.hljs-comment,
+.hljs-doctag,
+.hljs-quote {
+  color: var(--syn-comment);
+  font-style: italic;
+}
+.hljs-params,
+.hljs-variable,
+.hljs-attr,
+.hljs-operator,
+.hljs-punctuation {
+  color: inherit;
+}

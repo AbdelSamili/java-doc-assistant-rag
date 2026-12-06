@@ -18,7 +18,7 @@ Répondre en français. Environnement Windows : donner les commandes pour cmd.
 ## Stack
 
 Java 21 (`maven.compiler.release=21`, le JDK installé est le 25), Spring Boot 4.1, Maven,
-LangChain4j 1.24, Gemini ou Groq pour la génération, React (Vite) pour l'interface plus tard.
+LangChain4j 1.24, Gemini ou Groq pour la génération, React 19 + Vite 8 + TypeScript 7 pour l'interface.
 
 - Embeddings : `AllMiniLmL6V2QuantizedEmbeddingModel` (ONNX local, 384 dim), choisi par
   `assistant.embedding.model` (`EmbeddingModelKind` ; `bge-small-en-v15` disponible, sa DLL se charge aussi). La DLL ONNX Runtime
@@ -55,7 +55,7 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 4. Génération : prompt en 5 sections, clients Gemini, Groq et mock, profil console `ask` (**fait** ; test réel
    Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
 5. API REST (`api/`) + service d'orchestration (**fait**, vérifié en réel avec pgvector + mock)
-6. Frontend React + Vite dans `frontend/`
+6. Frontend React + Vite dans `frontend/` (**6a fait** : interface, tests, captures)
 7. Évaluation : jeu de questions, qualité des sources citées
 
 ## Ingestion (étape 2)
@@ -267,5 +267,30 @@ mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arg
 - Erreurs ProblemDetail (`ApiExceptionHandler`) : 400, 429 (quota LLM ou limite IP, types distincts), 502, 503, 504 ; messages fixes, jamais `getMessage()`.
 - Droits d'auteur : livre = extrait <= 250 car., dev.java et style guide = URL seule.
 - Limite `/ask` par IP : `assistant.api.rate-limit` (défaut 10/min, `API_RATE_LIMIT`) ; CORS `API_CORS_ORIGIN` (défaut http://localhost:5173) ; beans web `@ConditionalOnWebApplication` (profils console intacts).
+- Mesuré le 2026-12-06 (fenêtre glissante d'une minute vide, mock) : 10 requêtes passent, **la 11e reçoit le 429**. Toute requête `/ask` compte, y compris les questions REFUSED (200, sans appel au LLM) et les requêtes invalides (400) : l'intercepteur passe avant la validation et la génération. Le « 429 dès la 8e » de l'étape 5 venait de 3 appels `/ask` faits dans la même minute. `/search`, `/health` et `/sources` ne sont pas limités. Backend non modifié.
 - springdoc 3.2.1 : Swagger UI `/swagger-ui.html`, `/v3/api-docs` (200 vérifié avec curl).
 - Tests de tranche `@WebMvcTest` : importer `ApiTestConfig` ; désactiver la limite si plus de 10 requêtes.
+
+## Interface (étape 6a)
+
+- `frontend/` : React 19.3, Vite 8.4 (rolldown), TypeScript 7.0 (natif), Vitest 5 + jsdom + Testing Library,
+  highlight.js (cœur + Java), lucide-react, polices @fontsource (IBM Plex Sans, JetBrains Mono). Versions figées.
+  **Smart App Control** : rien n'a été bloqué (binaires natifs de rolldown et de tsgo chargés).
+- Design system : `design-system/MASTER.md` (jetons clair/sombre, typographie, règles UX). Couleurs uniquement
+  dans `src/styles/tokens.css` ; `contrast.test.ts` vérifie les paires WCAG AA des deux thèmes (y compris la
+  coloration syntaxique sur `--code-bg`) : tout changement de jeton doit le garder vert.
+- `src/api/` est la seule couche HTTP : `request()` (délai 90 s pour `/ask`, 15 s sinon, `AbortController`),
+  ProblemDetail → `ApiError.kind` (d'après le suffixe de l'URN, sinon le statut), `describeError` (message +
+  action en français). `src/state/useConversation` : une question à la fois, la précédente est annulée.
+- Choix validés : en-tête = fournisseur réel de `/health` (en mock : « mock », pas le modèle configuré) + badge
+  « Mode démo » ; libellés en français, contenu des réponses non traduit ; `?q=` posée automatiquement
+  **seulement si `/health` dit mock**, sinon champ pré-rempli (quota Groq) ; `?theme=light|dark` non mémorisé.
+- Étapes du chargement : minuterie navigateur (« Rédaction » après 800 ms), l'API ne diffuse pas l'avancement.
+- Tests : `npm test` (113 : client, erreurs, lib, contrastes, App avec `api/endpoints` simulé) ; `npm run lint`
+  (tsc) ; `npm run build`. Captures : `npm run screenshots` (`scripts/cdp.mjs` pilote Chrome sans interface par
+  le protocole DevTools, sans dépendance ; backend mock + `npm run dev` lancés). Chaque capture avec réponse
+  consomme une requête `/ask` : 6 réponses + les 10/min de la limite → attendre une minute entre deux lancements.
+- Pièges : `SearchInspector` charge `/search` dans un effet qui ne dépend pas de son propre état de chargement
+  (sinon le nettoyage annule la requête) ; les éléments `visually-hidden` doivent être dans un conteneur
+  positionné (sinon débordement vertical de la page) ; vitest a `css: false` (un import `?raw` de CSS est vide :
+  lire le fichier avec `node:fs`).
