@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: java-doc-assistant
+
+server:
+  port: ${SERVER_PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+assistant:
+  llm:
+    provider: ${LLM_PROVIDER:mock}        # mock (développement, tests) ou gemini
+  gemini:
+    api-key: ${GEMINI_API_KEY:}           # jamais dans le code ni dans git
+    model: ${GEMINI_MODEL:gemini-2.5-flash}
+  index:
+    path: ${INDEX_PATH:data/index/embeddings.json}
+  corpus:
+    path: ${CORPUS_PATH:data/raw}

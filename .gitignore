@@ -1,0 +1,25 @@
+# Build
+target/
+*.class
+*.log
+logs/
+
+# Frontend (plus tard)
+node_modules/
+frontend/dist/
+
+# Corpus et index : JAMAIS versionnés (livres sous droit d'auteur)
+data/
+data/index/*.json
+
+# Secrets
+.env
+*.env
+.env.*
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
