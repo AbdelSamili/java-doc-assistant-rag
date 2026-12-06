@@ -20,7 +20,8 @@ Répondre en français. Environnement Windows : donner les commandes pour cmd.
 Java 21 (`maven.compiler.release=21`, le JDK installé est le 25), Spring Boot 4.1, Maven,
 LangChain4j 1.24, Gemini pour la génération, React (Vite) pour l'interface plus tard.
 
-- Embeddings : `AllMiniLmL6V2QuantizedEmbeddingModel` (ONNX local, 384 dim). La DLL ONNX Runtime
+- Embeddings : `AllMiniLmL6V2QuantizedEmbeddingModel` (ONNX local, 384 dim), choisi par
+  `assistant.embedding.model` (`EmbeddingModelKind` ; `bge-small-en-v15` disponible, sa DLL se charge aussi). La DLL ONNX Runtime
   se charge malgré Smart App Control (vérifié par `OnnxEmbeddingSmokeTest`). Ne **jamais**
   désactiver Smart App Control : en cas de blocage, essayer une version plus ancienne
   d'onnxruntime, sinon proposer les embeddings Gemini avec cache disque et attendre la validation.
@@ -45,7 +46,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 0. Socle : outils, inventaire du corpus, squelette Maven, git (**fait**)
 1. Ingestion : PDF (PDFBox, chapitres via les signets, numéro de page), HTML (sections du style guide), Markdown dev.java (URL) ; détecter le texte illisible (**fait**, option A : pages illisibles écartées, pas d'OCR)
 2. Indexation : découpage, embeddings locaux, sauvegarde de l'index JSON + manifeste (**fait** ; le chargement côté retrieval reste à faire à l'étape 3)
-3. Retrieval : recherche top-k, filtrage par score, métadonnées de source
+3. Retrieval : recherche top-k, filtrage par score, métadonnées de source (**3a fait** : recherche,
+   jeu d'évaluation, comparaison de 4 réglages, voir `docs/RESULTS.md`)
 4. Génération : prompt en 5 sections, client Gemini et client mock
 5. API REST (`api/`) + service d'orchestration
 6. Frontend React + Vite dans `frontend/`
@@ -70,18 +72,30 @@ correspond (version du pipeline, modèle, paramètres de découpage, seuil, SHA-
   ou paragraphe-titre qui coupe la fin de section), fusionne une section < `min-section-words` (80)
   avec la suivante du même chapitre (la précédente en fin de chapitre).
 - `CorpusLayout` applique `excluded-sources` (nom de fichier ou chemin relatif ; livres et style guide).
-- `ingestion/chunking/StructuredChunker` : par section, 300–500 mots, ~15 % de chevauchement en
-  phrases entières, bloc de code jamais coupé ; le texte embarqué est préfixé « titre › chapitre › section ».
+- `ingestion/chunking/StructuredChunker` : par section, 120–190 mots par défaut, chevauchement
+  configurable (0 par défaut, en phrases entières) ; un bloc de code de plus de `max-code-block-words`
+  (250, plafonné à la taille max d'un chunk) est coupé aux lignes vides par `CodeBlockSplitter`, puis aux
+  fins de ligne ; le texte embarqué est préfixé « titre › chapitre › section ».
 - `ingestion/index/` : `EmbeddingIndexer` (lots de 64), `ManifestStore`, `ChunksJsonlWriter`.
 - Sorties : `data/index/{embeddings.json, manifest.json, chunks.jsonl, ingestion-report.txt}`.
 - Métadonnées : `source_type`, `source_id`, `title`, `chapter`, `section`, `page_start`/`page_end`
   (imprimées), `pdf_page_start`/`pdf_page_end`, `url`, `has_code` (texte "true"/"false"), `chunk_index`, `word_count`.
 
-Résultat du 2026-12-06, pipeline v2 (≈ 58 s, 2 052 chunks, Head First Java exclu) : 61 sections
-ignorées, 212 fusions ; mots/chunk min 5, médiane 337, max 15 511 ; 76 % des chunks > 190 mots
-(limite approximative de all-MiniLM-L6-v2), 0,5 % < 80 mots. Le maximum vient de l'annexe B de
-Clean Code (listing SerialDate d'un seul bloc de code, jamais coupé) : à traiter.
-Head First Design Patterns : mise en page riche, le code des encadrés étroits sort haché.
+Résultat du 2026-12-06, pipeline v3, réglage par défaut : 4 279 chunks, ≈ 65 s, médiane 162 mots,
+max 190 (le listing SerialDate de Clean Code n'est plus un chunk géant) ; 43 % des chunks dépassent
+encore 256 tokens. Head First Design Patterns : mise en page riche, le code des encadrés étroits sort haché.
+
+## Recherche et évaluation (étape 3a)
+
+- `retrieval/` : `VectorSearchService.search(question, k)` (score = similarité cosinus, seuil
+  `assistant.retrieval.min-score` = 0,45 ; index chargé au premier appel), `EmbeddingIndexLoader`
+  (refuse un index construit avec un autre modèle), `SourceReference.citation()`, `SearchRunner` (profil `search`).
+- `evaluation/` : `eval/questions.json` (versionné : 45 questions avec réponse dont 5 « paraphrased »,
+  7 hors sujet ; réponses = source + chapitre/section + pages, jamais d'id de chunk), `AnswerMatcher`,
+  `RetrievalEvaluator` (Hit@1/3/5, MRR@10), `ExperimentRunner` (profil `experiment`, réglages dans
+  `application-experiment.yml`, index dans `data/index/<nom>/`, résultats dans `data/eval/`).
+- Résultat : réglage D (120-190 mots, sans chevauchement, MiniLM) retenu, Hit@1 84 %, MRR 0,885.
+  Les questions paraphrasées tombent à Hit@5 60 % : la recherche suit les mots plus que le sens.
 
 Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<EOF`) réduisent `\\`
 à `\` : écrire le code Java contenant des regex avec l'outil Write/Edit.
@@ -105,6 +119,8 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
 ```bat
 mvn clean verify
 mvn spring-boot:run -Dspring-boot.run.profiles=ingest
+mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
+mvn spring-boot:run -Dspring-boot.run.profiles=experiment
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health

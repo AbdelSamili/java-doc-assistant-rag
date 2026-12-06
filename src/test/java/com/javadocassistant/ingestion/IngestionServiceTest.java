@@ -3,6 +3,7 @@ package com.javadocassistant.ingestion;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.javadocassistant.config.AssistantProperties;
+import com.javadocassistant.config.EmbeddingModelKind;
 import com.javadocassistant.ingestion.html.StyleGuideHtmlReaderTest;
 import com.javadocassistant.ingestion.index.IndexPaths;
 import com.javadocassistant.ingestion.index.ManifestStore;
@@ -135,8 +136,8 @@ class IngestionServiceTest {
     private IngestionService service(boolean forceRebuild, int minSectionWords, List<String> ignoredSections) {
         var settings = new AssistantProperties.Ingestion(60, 120, 0.15, 0.10, 4, forceRebuild,
                 Map.of("fake-book", "The Fake Widget Book"), List.of("unreadable-book.pdf"), minSectionWords,
-                ignoredSections);
-        return new IngestionService(settings, corpus, paths, embeddingModel);
+                ignoredSections, 250);
+        return new IngestionService(settings, corpus, paths, EmbeddingModelKind.ALL_MINILM_L6_V2, embeddingModel);
     }
 
     /** Embedding déterministe dérivé des caractères du texte (dimension 384, comme le vrai modèle). */

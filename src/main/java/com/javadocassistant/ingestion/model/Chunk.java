@@ -15,12 +15,17 @@ public record Chunk(String text, ChunkMetadata metadata) {
      * est préfixé pour donner du contexte à un passage isolé.
      */
     public String textForEmbedding() {
-        var path = new StringBuilder(metadata.title());
-        if (!metadata.chapter().isBlank()) {
-            path.append(" › ").append(metadata.chapter());
+        return textForEmbedding(metadata.title(), metadata.chapter(), metadata.section(), text);
+    }
+
+    /** Même construction à partir de champs lus ailleurs (fichier chunks.jsonl). */
+    public static String textForEmbedding(String title, String chapter, String section, String text) {
+        var path = new StringBuilder(title);
+        if (chapter != null && !chapter.isBlank()) {
+            path.append(" › ").append(chapter);
         }
-        if (!metadata.section().isBlank() && !metadata.section().equals(metadata.chapter())) {
-            path.append(" › ").append(metadata.section());
+        if (section != null && !section.isBlank() && !section.equals(chapter)) {
+            path.append(" › ").append(section);
         }
         return path + "\n\n" + text;
     }

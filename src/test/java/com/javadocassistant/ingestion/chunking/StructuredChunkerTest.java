@@ -64,20 +64,20 @@ class StructuredChunkerTest {
     }
 
     @Test
-    void codeBlockIsNeverSplitEvenWhenLargerThanTheMaximum() {
-        var hugeCode = Block.code(IntStream.range(0, 40)
+    void codeBlockUnderTheCodeLimitIsNeverSplit() {
+        var largeCode = Block.code(IntStream.range(0, 22)
                 .mapToObj(i -> "int widget" + i + " = compute(" + i + ");")
-                .collect(Collectors.joining("\n"))); // 160 mots > max 100
+                .collect(Collectors.joining("\n"))); // 88 mots : sous le seuil, mais remplit presque un chunk
         var smallCode = Block.code("Widget widget = new Widget();\nwidget.start();");
         var blocks = new ArrayList<>(paragraphs(3, 4));
         blocks.add(smallCode);
         blocks.addAll(paragraphs(3, 4, "gamma"));
-        blocks.add(hugeCode);
+        blocks.add(largeCode);
         blocks.addAll(paragraphs(3, 4, "delta"));
 
         var chunks = new StructuredChunker(PARAMETERS).chunk(List.of(section("Code", blocks)));
 
-        for (Block code : List.of(smallCode, hugeCode)) {
+        for (Block code : List.of(smallCode, largeCode)) {
             var containing = chunks.stream().filter(chunk -> chunk.text().contains(code.text())).toList();
             assertThat(containing).isNotEmpty();
             assertThat(containing).allSatisfy(chunk -> assertThat(chunk.metadata().hasCode()).isTrue());
@@ -85,8 +85,61 @@ class StructuredChunkerTest {
             assertThat(chunks.stream().filter(chunk -> chunk.text().contains(firstLine)))
                     .allSatisfy(chunk -> assertThat(chunk.text()).contains(code.text()));
         }
-        assertThat(chunks.stream().filter(chunk -> chunk.text().contains(hugeCode.text())))
-                .allSatisfy(chunk -> assertThat(chunk.metadata().wordCount()).isEqualTo(hugeCode.wordCount()));
+    }
+
+    @Test
+    void longCodeBlockIsSplitAtBlankLinesBetweenMethods() {
+        var methods = IntStream.range(0, 3).mapToObj(StructuredChunkerTest::fakeMethod).toList(); // 3 x 100 mots
+        var code = Block.code(String.join("\n\n", methods));
+        assertThat(code.wordCount()).isEqualTo(300);
+        var parameters = new ChunkingParameters(150, 250, 0.0, 250);
+
+        var chunks = new StructuredChunker(parameters).chunk(List.of(section("Listing", List.of(code))));
+
+        assertThat(chunks).hasSize(2);
+        assertThat(chunks).allSatisfy(chunk -> {
+            assertThat(chunk.metadata().wordCount()).isLessThanOrEqualTo(250);
+            assertThat(chunk.metadata().hasCode()).isTrue();
+            assertThat(chunk.text()).startsWith("```\n").endsWith("\n```");
+        });
+        for (String method : methods) {
+            assertThat(chunks).as("une méthode n'est jamais coupée")
+                    .anySatisfy(chunk -> assertThat(chunk.text()).contains(method));
+        }
+        var rejoined = chunks.stream().map(chunk -> chunk.text().replace("```\n", "").replace("\n```", ""))
+                .collect(Collectors.joining("\n\n"));
+        assertThat(rejoined).isEqualTo(code.text());
+    }
+
+    @Test
+    void codeWithoutBlankLinesIsSplitAtLineBreaks() {
+        var lines = IntStream.range(0, 80).mapToObj(i -> "widget.add(" + i + ", gadget" + i + ", true, false);").toList();
+        var code = Block.code(String.join("\n", lines)); // 80 lignes de 4 mots = 320 mots
+
+        var pieces = new CodeBlockSplitter(250).split(code);
+
+        assertThat(pieces).hasSize(2);
+        assertThat(pieces).allSatisfy(piece -> {
+            assertThat(piece.code()).isTrue();
+            assertThat(piece.wordCount()).isLessThanOrEqualTo(250);
+        });
+        assertThat(pieces.stream().map(Block::text).collect(Collectors.joining("\n"))).isEqualTo(code.text());
+    }
+
+    @Test
+    void codeLimitNeverExceedsTheChunkMaximum() {
+        var code = Block.code(String.join("\n\n", fakeMethod(0), fakeMethod(1))); // 200 mots
+        var pages = new Block(code.text(), true, new PageRef(30, "12"), new PageRef(31, "13"));
+
+        var pieces = new CodeBlockSplitter(new ChunkingParameters(60, 150, 0.15, 250).effectiveMaxCodeWords())
+                .split(pages);
+
+        assertThat(pieces).hasSize(2);
+        assertThat(pieces).allSatisfy(piece -> {
+            assertThat(piece.wordCount()).isLessThanOrEqualTo(150);
+            assertThat(piece.start().label()).isEqualTo("12");
+            assertThat(piece.end().label()).isEqualTo("13");
+        });
     }
 
     @Test
@@ -146,6 +199,14 @@ class StructuredChunkerTest {
 
     private static Section section(String name, List<Block> blocks) {
         return new Section(SourceType.BOOK, "fake.pdf", "Fake Book", "Chapter", name, null, blocks);
+    }
+
+    /** Méthode factice de 100 mots : signature (3 mots), 24 lignes de 4 mots, accolade fermante. */
+    private static String fakeMethod(int number) {
+        var body = IntStream.range(0, 24)
+                .mapToObj(i -> "    gadget.tune(" + number + ", " + i + ", widget, true);")
+                .collect(Collectors.joining("\n"));
+        return "void tuneWidget" + number + "() {\n" + body + "\n}";
     }
 
     /** {@code count} paragraphes de {@code sentencesPerParagraph} phrases de 8 mots. */

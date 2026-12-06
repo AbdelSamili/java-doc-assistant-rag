@@ -1,7 +1,7 @@
 package com.javadocassistant.ingestion;
 
 import com.javadocassistant.config.AssistantProperties;
-import com.javadocassistant.config.EmbeddingConfig;
+import com.javadocassistant.config.EmbeddingModelKind;
 import com.javadocassistant.ingestion.chunking.ChunkingParameters;
 import com.javadocassistant.ingestion.chunking.SectionParameters;
 import com.javadocassistant.ingestion.chunking.SectionPreparer;
@@ -51,7 +51,7 @@ import org.springframework.stereotype.Service;
 public class IngestionService {
 
     /** À incrémenter quand le traitement des sources change, pour forcer la reconstruction. */
-    static final int PIPELINE_VERSION = 2;
+    static final int PIPELINE_VERSION = 3;
     private static final int SAMPLE_SIZE = 3;
     private static final int READER_THREADS = 4;
     private static final Logger log = LoggerFactory.getLogger(IngestionService.class);
@@ -59,20 +59,23 @@ public class IngestionService {
     private final AssistantProperties.Ingestion settings;
     private final CorpusLayout corpus;
     private final IndexPaths paths;
+    private final EmbeddingModelKind modelKind;
     private final EmbeddingModel embeddingModel;
 
     @Autowired
     public IngestionService(AssistantProperties properties, @Lazy EmbeddingModel embeddingModel) {
-        this(properties.ingestion(),
-                new CorpusLayout(Path.of(properties.corpus().path()), Set.copyOf(properties.ingestion().excludedSources())),
-                IndexPaths.forEmbeddingsFile(Path.of(properties.index().path())), embeddingModel);
+        this(properties.ingestion(), CorpusLayout.from(properties),
+                IndexPaths.forEmbeddingsFile(Path.of(properties.index().path())),
+                properties.embedding().model(), embeddingModel);
     }
 
-    IngestionService(AssistantProperties.Ingestion settings, CorpusLayout corpus, IndexPaths paths,
-            EmbeddingModel embeddingModel) {
+    /** Ingestion avec des réglages, un dossier d'index et un modèle explicites (comparaison de réglages). */
+    public IngestionService(AssistantProperties.Ingestion settings, CorpusLayout corpus, IndexPaths paths,
+            EmbeddingModelKind modelKind, EmbeddingModel embeddingModel) {
         this.settings = settings;
         this.corpus = corpus;
         this.paths = paths;
+        this.modelKind = modelKind;
         this.embeddingModel = embeddingModel;
     }
 
@@ -119,7 +122,7 @@ public class IngestionService {
 
     private IndexManifest currentManifest() throws IOException {
         var hashes = SourceHasher.hashAll(corpus.root(), corpus.allSourceFiles());
-        return new IndexManifest(PIPELINE_VERSION, EmbeddingConfig.MODEL_NAME, EmbeddingConfig.DIMENSION,
+        return new IndexManifest(PIPELINE_VERSION, modelKind.displayName(), modelKind.dimension(),
                 ChunkingParameters.from(settings), SectionParameters.from(settings), settings.maxUnreadableRatio(),
                 hashes, null, 0);
     }

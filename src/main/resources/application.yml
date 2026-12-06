@@ -21,10 +21,18 @@ assistant:
     path: ${INDEX_PATH:data/index/embeddings.json}
   corpus:
     path: ${CORPUS_PATH:data/raw}
+  embedding:
+    model: ${EMBEDDING_MODEL:all-minilm-l6-v2}   # all-minilm-l6-v2 ou bge-small-en-v15
+  retrieval:
+    default-k: 5
+    min-score: ${RETRIEVAL_MIN_SCORE:0.45}        # similarité cosinus minimale (seuil mesuré, voir docs/RESULTS.md)
+  evaluation:
+    dataset: eval/questions.json
+    output-dir: data/eval
   ingestion:
-    chunk-min-words: ${CHUNK_MIN_WORDS:300}
-    chunk-max-words: ${CHUNK_MAX_WORDS:500}
-    overlap-ratio: ${CHUNK_OVERLAP_RATIO:0.15}
+    chunk-min-words: ${CHUNK_MIN_WORDS:120}   # réglage D, voir docs/RESULTS.md
+    chunk-max-words: ${CHUNK_MAX_WORDS:190}
+    overlap-ratio: ${CHUNK_OVERLAP_RATIO:0.0}
     max-unreadable-ratio: ${MAX_UNREADABLE_RATIO:0.10}   # au-dessus, la page PDF est écartée (pas d'OCR)
     embedding-batch-size: 64
     force-rebuild: false
@@ -32,6 +40,7 @@ assistant:
     # head-first-java.pdf : police sans table Unicode, 72 % des pages illisibles (voir README).
     excluded-sources:
       - head-first-java.pdf
+    max-code-block-words: ${MAX_CODE_BLOCK_WORDS:250}   # bloc de code plus long coupé aux lignes vides
     min-section-words: ${MIN_SECTION_WORDS:80}   # section plus courte fusionnée avec la suivante du même chapitre
     # Chapitres ou sections ignorés (comparaison sans casse, sans numérotation ni parenthèse finale).
     ignored-sections:

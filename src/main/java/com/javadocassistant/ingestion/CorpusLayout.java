@@ -1,5 +1,6 @@
 package com.javadocassistant.ingestion;
 
+import com.javadocassistant.config.AssistantProperties;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,12 @@ public record CorpusLayout(Path root, Set<String> excludedSources) {
 
     public CorpusLayout(Path root) {
         this(root, Set.of());
+    }
+
+    /** Corpus décrit par {@code assistant.corpus.path} et {@code assistant.ingestion.excluded-sources}. */
+    public static CorpusLayout from(AssistantProperties properties) {
+        return new CorpusLayout(Path.of(properties.corpus().path()),
+                Set.copyOf(properties.ingestion().excludedSources()));
     }
 
     /** Livres PDF à ingérer, sans les sources exclues. */

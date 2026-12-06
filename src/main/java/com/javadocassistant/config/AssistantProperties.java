@@ -22,7 +22,15 @@ public record AssistantProperties(
         @NotNull Gemini gemini,
         @NotNull Index index,
         @NotNull Corpus corpus,
-        @NotNull Ingestion ingestion) {
+        @NotNull Ingestion ingestion,
+        @NotNull Embedding embedding,
+        @NotNull Retrieval retrieval,
+        @NotNull Evaluation evaluation,
+        List<Experiment> experiments) {
+
+    public AssistantProperties {
+        experiments = experiments == null ? List.of() : List.copyOf(experiments);
+    }
 
     public enum LlmProvider { MOCK, GEMINI }
 
@@ -52,6 +60,7 @@ public record AssistantProperties(
      * @param excludedSources fichiers du corpus ignorés par l'ingestion (nom de fichier ou chemin relatif au corpus)
      * @param minSectionWords une section plus courte est fusionnée avec la section suivante du même chapitre
      * @param ignoredSections titres de chapitre ou de section sans intérêt pour répondre (index, bibliographie...)
+     * @param maxCodeBlockWords un bloc de code plus long est coupé aux lignes vides (voir ChunkingParameters)
      */
     public record Ingestion(
             @Positive int chunkMinWords,
@@ -63,7 +72,8 @@ public record AssistantProperties(
             Map<String, String> bookTitles,
             List<String> excludedSources,
             @PositiveOrZero int minSectionWords,
-            List<String> ignoredSections) {
+            List<String> ignoredSections,
+            @Positive int maxCodeBlockWords) {
 
         public Ingestion {
             bookTitles = bookTitles == null ? Map.of() : Map.copyOf(bookTitles);
@@ -75,5 +85,38 @@ public record AssistantProperties(
         public boolean isChunkRangeValid() {
             return chunkMinWords <= chunkMaxWords;
         }
+
+        /** Copie avec d'autres paramètres de découpage (comparaison de réglages). */
+        public Ingestion withChunking(int minWords, int maxWords, double overlap) {
+            return new Ingestion(minWords, maxWords, overlap, maxUnreadableRatio, embeddingBatchSize, forceRebuild,
+                    bookTitles, excludedSources, minSectionWords, ignoredSections, maxCodeBlockWords);
+        }
+    }
+
+    /** Modèle d'embedding local utilisé pour l'index et pour les questions. */
+    public record Embedding(@NotNull EmbeddingModelKind model) {
+    }
+
+    /**
+     * @param defaultK nombre de passages renvoyés par défaut
+     * @param minScore score de similarité cosinus minimal (0 : pas de filtre)
+     */
+    public record Retrieval(@Positive int defaultK, @DecimalMin("0.0") @DecimalMax("1.0") double minScore) {
+    }
+
+    /**
+     * @param dataset   jeu de questions versionné
+     * @param outputDir dossier des résultats (non versionné)
+     */
+    public record Evaluation(@NotBlank String dataset, @NotBlank String outputDir) {
+    }
+
+    /** Réglage comparé par le profil experiment ; son index va dans {@code data/index/<name>/}. */
+    public record Experiment(
+            @NotBlank String name,
+            @Positive int chunkMinWords,
+            @Positive int chunkMaxWords,
+            @DecimalMin("0.0") @DecimalMax("0.5") double overlapRatio,
+            @NotNull EmbeddingModelKind model) {
     }
 }

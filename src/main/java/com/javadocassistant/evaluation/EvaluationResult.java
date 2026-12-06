@@ -1,0 +1,61 @@
+package com.javadocassistant.evaluation;
+
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/** Résultats d'une évaluation : détail par question, métriques globales et par groupe. */
+public record EvaluationResult(List<QuestionOutcome> outcomes) {
+
+    public static final String PARAPHRASED = "paraphrased";
+    public static final String OTHERS = "autres (vocabulaire des titres)";
+
+    public EvaluationResult {
+        outcomes = List.copyOf(outcomes);
+    }
+
+    public RetrievalMetrics total() {
+        return RetrievalMetrics.of(outcomes);
+    }
+
+    /** Par type de source de la première réponse attendue (book, style-guide, official-doc). */
+    public Map<String, RetrievalMetrics> bySourceType() {
+        return groupBy(QuestionOutcome::sourceType);
+    }
+
+    /** Par source de la première réponse attendue (un livre, le style guide, dev.java). */
+    public Map<String, RetrievalMetrics> bySource() {
+        return groupBy(QuestionOutcome::source);
+    }
+
+    /** Par catégorie du jeu (basics, design-patterns, paraphrased...). */
+    public Map<String, RetrievalMetrics> byCategory() {
+        return groupBy(QuestionOutcome::category);
+    }
+
+    /**
+     * Questions paraphrasées (problème de développeur, sans les mots des titres) contre toutes les autres :
+     * l'écart montre si la recherche suit le sens ou seulement les mots-clés.
+     */
+    public Map<String, RetrievalMetrics> paraphrasedVersusOthers() {
+        return groupBy(outcome -> PARAPHRASED.equals(outcome.category()) ? PARAPHRASED : OTHERS);
+    }
+
+    /** Meilleur score des questions avec réponse (score du premier passage). */
+    public List<Double> answerableTopScores() {
+        return outcomes.stream().filter(outcome -> !outcome.offTopic()).map(QuestionOutcome::topScore).toList();
+    }
+
+    /** Meilleur score des questions hors sujet. */
+    public List<Double> offTopicTopScores() {
+        return outcomes.stream().filter(QuestionOutcome::offTopic).map(QuestionOutcome::topScore).toList();
+    }
+
+    private Map<String, RetrievalMetrics> groupBy(Function<QuestionOutcome, String> key) {
+        return outcomes.stream().filter(outcome -> !outcome.offTopic())
+                .collect(Collectors.groupingBy(key, TreeMap::new, Collectors.collectingAndThen(Collectors.toList(),
+                        RetrievalMetrics::of)));
+    }
+}

@@ -1,0 +1,150 @@
+package com.javadocassistant.evaluation;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeSet;
+import java.util.function.Function;
+
+/** Met en forme la comparaison des réglages en Markdown (tableaux), sans texte des sources. */
+public final class ComparisonReportWriter {
+
+    public String format(List<ExperimentSummary> summaries) {
+        var md = new StringBuilder("# Comparaison des réglages de recherche\n\n");
+        settingsTable(md, summaries);
+        metricsTable(md, summaries);
+        groupTable(md, summaries, "Paraphrasées contre le reste", summary -> summary.result().paraphrasedVersusOthers());
+        groupTable(md, summaries, "Par catégorie", summary -> summary.result().byCategory());
+        groupTable(md, summaries, "Par type de source", summary -> summary.result().bySourceType());
+        groupTable(md, summaries, "Par source", summary -> summary.result().bySource());
+        scoreTable(md, summaries);
+        offTopicTable(md, summaries);
+        rankTable(md, summaries);
+        return md.toString();
+    }
+
+    private static void settingsTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        md.append("## Index\n\n| Réglage | Mots | Chevauchement | Modèle | Chunks | Indexation | Taille | Mots médian / max | > limite du modèle |\n")
+                .append("|---|---|---|---|---|---|---|---|---|\n");
+        for (ExperimentSummary summary : summaries) {
+            var experiment = summary.experiment();
+            var stats = summary.statistics();
+            md.append(String.format(Locale.ROOT, "| %s | %d-%d | %.0f %% | %s | %d | %d s | %.1f Mo | %d / %d | %.1f %% (> %d tokens) |%n",
+                    experiment.name(), experiment.chunkMinWords(), experiment.chunkMaxWords(),
+                    experiment.overlapRatio() * 100, experiment.model().displayName(), stats.chunks(),
+                    summary.buildTime().toSeconds(), summary.indexBytes() / 1_048_576.0, stats.medianWords(),
+                    stats.maxWords(), stats.overLimitShare() * 100, stats.maxTokens()));
+        }
+        md.append('\n');
+    }
+
+    private static void metricsTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        md.append("## Métriques globales (questions avec réponse)\n\n| Réglage | Questions | Hit@1 | Hit@3 | Hit@5 | MRR@10 |\n")
+                .append("|---|---|---|---|---|---|\n");
+        for (ExperimentSummary summary : summaries) {
+            var metrics = summary.result().total();
+            md.append(String.format(Locale.ROOT, "| %s | %d | %s | %s | %s | %.3f |%n", summary.experiment().name(),
+                    metrics.questions(), percent(metrics.hitAt1()), percent(metrics.hitAt3()),
+                    percent(metrics.hitAt5()), metrics.mrr()));
+        }
+        md.append('\n');
+    }
+
+    private static void groupTable(StringBuilder md, List<ExperimentSummary> summaries, String title,
+            Function<ExperimentSummary, Map<String, RetrievalMetrics>> groups) {
+        var keys = new TreeSet<String>();
+        summaries.forEach(summary -> keys.addAll(groups.apply(summary).keySet()));
+        md.append("## ").append(title).append(" (Hit@1 / Hit@5 / MRR)\n\n| Groupe | n |");
+        summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
+        md.append("\n|---|---|").append("---|".repeat(summaries.size())).append('\n');
+        for (String key : keys) {
+            int count = summaries.stream().map(groups).map(map -> map.get(key))
+                    .filter(Objects::nonNull).mapToInt(RetrievalMetrics::questions).max().orElse(0);
+            md.append("| ").append(key).append(" | ").append(count).append(" |");
+            for (ExperimentSummary summary : summaries) {
+                var metrics = groups.apply(summary).get(key);
+                md.append(metrics == null ? " – |" : String.format(Locale.ROOT, " %s / %s / %.2f |",
+                        percent(metrics.hitAt1()), percent(metrics.hitAt5()), metrics.mrr()));
+            }
+            md.append('\n');
+        }
+        md.append('\n');
+    }
+
+    private static void scoreTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        md.append("## Meilleur score par question (similarité cosinus du 1er passage)\n\n")
+                .append("| Réglage | Groupe | n | min | Q1 | médiane | Q3 | max |\n|---|---|---|---|---|---|---|---|\n");
+        for (ExperimentSummary summary : summaries) {
+            distributionRow(md, summary.experiment().name(), "avec réponse", summary.result().answerableTopScores());
+            distributionRow(md, summary.experiment().name(), "hors sujet", summary.result().offTopicTopScores());
+        }
+        md.append('\n');
+    }
+
+    private static void offTopicTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        var offTopic = summaries.getFirst().result().outcomes().stream().filter(QuestionOutcome::offTopic)
+                .map(QuestionOutcome::id).toList();
+        md.append("## Questions hors sujet : meilleur score\n\n| Question |");
+        summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
+        md.append("\n|---|").append("---|".repeat(summaries.size())).append('\n');
+        for (String id : offTopic) {
+            md.append("| ").append(id).append(" |");
+            for (ExperimentSummary summary : summaries) {
+                md.append(outcome(summary, id).map(o -> String.format(Locale.ROOT, " %.3f |", o.topScore())).orElse(" – |"));
+            }
+            md.append('\n');
+        }
+        md.append('\n');
+    }
+
+    private static void rankTable(StringBuilder md, List<ExperimentSummary> summaries) {
+        md.append("## Rang du premier passage correct (– : absent du top 10)\n\n| Question |");
+        summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
+        md.append("\n|---|").append("---|".repeat(summaries.size())).append('\n');
+        for (QuestionOutcome first : summaries.getFirst().result().outcomes()) {
+            if (first.offTopic()) {
+                continue;
+            }
+            md.append("| ").append(first.id()).append(" |");
+            for (ExperimentSummary summary : summaries) {
+                md.append(outcome(summary, first.id())
+                        .map(o -> o.rank() == 0 ? " – |" : " " + o.rank() + " |").orElse(" – |"));
+            }
+            md.append('\n');
+        }
+        md.append('\n');
+    }
+
+    private static Optional<QuestionOutcome> outcome(ExperimentSummary summary, String id) {
+        return summary.result().outcomes().stream().filter(o -> o.id().equals(id)).findFirst();
+    }
+
+    private static void distributionRow(StringBuilder md, String name, String group, List<Double> scores) {
+        double[] sorted = scores.stream().filter(score -> !score.isNaN()).mapToDouble(Double::doubleValue).sorted().toArray();
+        if (sorted.length == 0) {
+            md.append("| ").append(name).append(" | ").append(group).append(" | 0 | – | – | – | – | – |\n");
+            return;
+        }
+        var cells = new ArrayList<String>();
+        for (double q : new double[] {0, 0.25, 0.5, 0.75, 1}) {
+            cells.add(String.format(Locale.ROOT, "%.3f", quantile(sorted, q)));
+        }
+        md.append("| ").append(name).append(" | ").append(group).append(" | ").append(sorted.length).append(" | ")
+                .append(String.join(" | ", cells)).append(" |\n");
+    }
+
+    /** Quantile par interpolation linéaire sur des valeurs triées. */
+    static double quantile(double[] sorted, double q) {
+        double position = q * (sorted.length - 1);
+        int lower = (int) Math.floor(position);
+        int upper = Math.min(lower + 1, sorted.length - 1);
+        return sorted[lower] + (position - lower) * (sorted[upper] - sorted[lower]);
+    }
+
+    private static String percent(double share) {
+        return String.format(Locale.ROOT, "%.0f %%", share * 100);
+    }
+}

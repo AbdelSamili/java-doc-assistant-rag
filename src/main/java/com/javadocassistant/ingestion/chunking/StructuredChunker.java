@@ -16,7 +16,8 @@ import java.util.Objects;
  * <ul>
  *   <li>le découpage ne franchit jamais une frontière de section ;</li>
  *   <li>un paragraphe trop long est coupé entre deux phrases ;</li>
- *   <li>un bloc de code n'est jamais coupé : s'il dépasse la taille maximale, il forme un chunk à lui seul ;</li>
+ *   <li>un bloc de code plus long que {@link ChunkingParameters#effectiveMaxCodeWords()} est coupé aux
+ *       lignes vides ({@link CodeBlockSplitter}) ; sinon il n'est jamais coupé ;</li>
  *   <li>chaque chunk reprend la fin du précédent (même section) : phrases entières,
  *       ou bloc de code entier s'il est court.</li>
  * </ul>
@@ -28,9 +29,11 @@ public final class StructuredChunker {
     private static final String FENCE = "```";
 
     private final ChunkingParameters parameters;
+    private final CodeBlockSplitter codeSplitter;
 
     public StructuredChunker(ChunkingParameters parameters) {
         this.parameters = Objects.requireNonNull(parameters, "parameters");
+        this.codeSplitter = new CodeBlockSplitter(parameters.effectiveMaxCodeWords());
     }
 
     /** Découpe les sections d'une source ; l'index des chunks est continu sur toute la source. */
@@ -89,11 +92,17 @@ public final class StructuredChunker {
         packed.add(tail);
     }
 
-    /** Coupe les paragraphes plus longs que maxWords entre deux phrases ; le code reste entier. */
+    /** Coupe les paragraphes plus longs que maxWords entre deux phrases, et les blocs de code trop longs. */
     private List<Block> expand(List<Block> blocks) {
         var result = new ArrayList<Block>();
         for (Block block : blocks) {
-            if (block.code() || block.wordCount() <= parameters.maxWords()) {
+            if (block.code()) {
+                if (block.wordCount() > 0) {
+                    result.addAll(codeSplitter.split(block));
+                }
+                continue;
+            }
+            if (block.wordCount() <= parameters.maxWords()) {
                 if (block.wordCount() > 0) {
                     result.add(block);
                 }

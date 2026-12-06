@@ -1,0 +1,10 @@
+# Profil de recherche en console : une question, puis arrêt (pas de serveur web).
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+logging:
+  level:
+    org.apache.pdfbox: error
+    org.apache.fontbox: error

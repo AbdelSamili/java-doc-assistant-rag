@@ -1,0 +1,343 @@
+{
+  "description": "Jeu d'évaluation de la recherche. Réponses attendues sous forme de références (source + chapitre ou section, pages imprimées pour les livres), jamais d'identifiant de chunk ni de texte des sources. source = nom du fichier, ou préfixe d'URL pour dev.java.",
+  "questions": [
+    {
+      "id": "jbg-01", "category": "basics",
+      "question": "What is the difference between a while loop and a do-while loop?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 3: Program Control Statements", "section": "The while Loop", "pages": "81-83" },
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 3: Program Control Statements", "section": "The do-while Loop", "pages": "83-85" }
+      ]
+    },
+    {
+      "id": "jbg-02", "category": "basics",
+      "question": "How does method overloading work in Java?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 6: A Closer Look at Methods and Classes", "section": "Method Overloading", "pages": "194-199" },
+        { "source": "effective-java.pdf", "chapter": "8 Methods", "section": "Item 52", "pages": "238-244" }
+      ]
+    },
+    {
+      "id": "jbg-03", "category": "basics",
+      "question": "What does the super keyword do in a subclass constructor?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 7: Inheritance", "section": "Using super to Call Superclass Constructors", "pages": "234-238" }
+      ]
+    },
+    {
+      "id": "jbg-04", "category": "basics",
+      "question": "How do I create my own exception class?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 9: Exception Handling", "section": "Creating Exception Subclasses", "pages": "321-323" }
+      ]
+    },
+    {
+      "id": "jbg-05", "category": "basics",
+      "question": "How do bounded wildcards work in generics?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 13: Generics", "section": "Bounded Wildcards", "pages": "454-457" },
+        { "source": "effective-java.pdf", "chapter": "5 Generics", "section": "Item 31", "pages": "139-145" }
+      ]
+    },
+    {
+      "id": "jbg-06", "category": "basics",
+      "question": "What is a functional interface and how does it relate to lambda expressions?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 14: Lambda Expressions and Method References", "section": "Functional Interfaces", "pages": "480-482" },
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 14: Lambda Expressions and Method References", "section": "Lambda Expression Fundamentals", "pages": "479-480" },
+        { "source": "effective-java.pdf", "chapter": "7 Lambdas and Streams", "section": "Item 44", "pages": "199-202" }
+      ]
+    },
+    {
+      "id": "jbg-07", "category": "basics",
+      "question": "How do threads communicate using wait() and notify()?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 11: Multithreaded Programming", "section": "Thread Communication", "pages": "396-397" },
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 11: Multithreaded Programming", "section": "An Example That Uses wait( ) and notify( )", "pages": "397-402" },
+        { "source": "effective-java.pdf", "chapter": "11 Concurrency", "section": "Item 81", "pages": "325-329" }
+      ]
+    },
+    {
+      "id": "jbg-08", "category": "basics",
+      "question": "What is autoboxing and what are its pitfalls?",
+      "expected": [
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 12: Enumerations, Autoboxing", "pages": "424-431" },
+        { "source": "effective-java.pdf", "chapter": "9 General Programming", "section": "Item 61", "pages": "273-275" }
+      ]
+    },
+    {
+      "id": "hfdp-01", "category": "design-patterns",
+      "question": "What is the Strategy pattern and why favor composition over inheritance for behaviors?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "1: intro to Design Patterns", "pages": "1-36" },
+        { "source": "effective-java.pdf", "chapter": "4 Classes and Interfaces", "section": "Item 18", "pages": "87-92" }
+      ]
+    },
+    {
+      "id": "hfdp-02", "category": "design-patterns",
+      "question": "How does the Observer pattern keep objects loosely coupled?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "2: the Observer Pattern", "pages": "37-78" }
+      ]
+    },
+    {
+      "id": "hfdp-03", "category": "design-patterns",
+      "question": "How can I add responsibilities to an object dynamically without subclassing?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "3: the Decorator Pattern", "pages": "79-108" }
+      ]
+    },
+    {
+      "id": "hfdp-04", "category": "design-patterns",
+      "question": "What is the Open-Closed Principle?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "3: the Decorator Pattern", "section": "The Open-Closed Principle", "pages": "86-88" }
+      ]
+    },
+    {
+      "id": "hfdp-05", "category": "design-patterns",
+      "question": "How do I make a Singleton thread-safe?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "5 the Singleton Pattern", "section": "Dealing with multithreading", "pages": "180-181" },
+        { "source": "head-first-design-patterns.pdf", "chapter": "5 the Singleton Pattern", "section": "Can we improve multithreading?", "pages": "181-183" },
+        { "source": "effective-java.pdf", "chapter": "2 Creating and Destroying Objects", "section": "Item 3", "pages": "17-18" }
+      ]
+    },
+    {
+      "id": "hfdp-06", "category": "design-patterns",
+      "question": "What is the difference between the Adapter pattern and the Facade pattern?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "7: the Adapter and Facade Patterns", "pages": "237-272" }
+      ]
+    },
+    {
+      "id": "hfdp-07", "category": "design-patterns",
+      "question": "When should I use a factory instead of creating objects directly with new?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "4: the Factory Pattern", "pages": "109-168" },
+        { "source": "effective-java.pdf", "chapter": "2 Creating and Destroying Objects", "section": "Item 1", "pages": "5-9" }
+      ]
+    },
+    {
+      "id": "ej-01", "category": "effective-java",
+      "question": "Why use a builder when a constructor has many parameters?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "2 Creating and Destroying Objects", "section": "Item 2", "pages": "10-16" }
+      ]
+    },
+    {
+      "id": "ej-02", "category": "effective-java",
+      "question": "What contract must I respect when overriding equals?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "3 Methods Common to All Objects", "section": "Item 10", "pages": "37-49" },
+        { "source": "effective-java.pdf", "chapter": "3 Methods Common to All Objects", "section": "Item 11", "pages": "50-54" }
+      ]
+    },
+    {
+      "id": "ej-03", "category": "effective-java",
+      "question": "How do I make a class immutable and why should I?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "4 Classes and Interfaces", "section": "Item 17", "pages": "80-86" }
+      ]
+    },
+    {
+      "id": "ej-04", "category": "effective-java",
+      "question": "Should a method return null or an empty collection?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "8 Methods", "section": "Item 54", "pages": "247-248" },
+        { "source": "clean-code.pdf", "chapter": "Chapter 7: Error Handling", "section": "Don't Return Null", "pages": "110-111" }
+      ]
+    },
+    {
+      "id": "ej-05", "category": "effective-java",
+      "question": "When should a method return an Optional?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "8 Methods", "section": "Item 55", "pages": "249-253" }
+      ]
+    },
+    {
+      "id": "ej-06", "category": "effective-java",
+      "question": "Why prefer try-with-resources to try-finally?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "2 Creating and Destroying Objects", "section": "Item 9", "pages": "34-36" }
+      ]
+    },
+    {
+      "id": "ej-07", "category": "effective-java",
+      "question": "Why use enums instead of int constants?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "6 Enums and Annotations", "section": "Item 34", "pages": "157-167" },
+        { "source": "java-beginners-guide.pdf", "chapter": "Chapter 12: Enumerations, Autoboxing", "pages": "410-419" },
+        { "source": "https://dev.java/learn/classes-objects/enums/" }
+      ]
+    },
+    {
+      "id": "ej-08", "category": "effective-java",
+      "question": "When is it safe to make a stream parallel?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "7 Lambdas and Streams", "section": "Item 48", "pages": "222-225" }
+      ]
+    },
+    {
+      "id": "cc-01", "category": "clean-code",
+      "question": "How do I choose meaningful, intention-revealing names?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 2: Meaningful Names", "pages": "17-30" }
+      ]
+    },
+    {
+      "id": "cc-02", "category": "clean-code",
+      "question": "How small should a function be and what does \"do one thing\" mean?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 3: Functions", "section": "Small!", "pages": "34-35" },
+        { "source": "clean-code.pdf", "chapter": "Chapter 3: Functions", "section": "Do One Thing", "pages": "35-36" }
+      ]
+    },
+    {
+      "id": "cc-03", "category": "clean-code",
+      "question": "How many arguments should a function take, and why avoid flag arguments?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 3: Functions", "pages": "40-43" }
+      ]
+    },
+    {
+      "id": "cc-04", "category": "clean-code",
+      "question": "When are comments helpful and when are they a sign of bad code?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 4: Comments", "pages": "53-74" }
+      ]
+    },
+    {
+      "id": "cc-05", "category": "clean-code",
+      "question": "Should I use exceptions or return error codes?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 7: Error Handling", "section": "Use Exceptions Rather Than Return Codes", "pages": "104-105" },
+        { "source": "clean-code.pdf", "chapter": "Chapter 3: Functions", "section": "Prefer Exceptions to Returning Error Codes", "pages": "46-46" }
+      ]
+    },
+    {
+      "id": "cc-06", "category": "clean-code",
+      "question": "What does the Single Responsibility Principle mean for a class?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 10: Classes", "section": "The Single Responsibility Principle", "pages": "138-140" }
+      ]
+    },
+    {
+      "id": "cc-07", "category": "clean-code",
+      "question": "What makes a unit test clean?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 9: Unit Tests", "pages": "121-133" }
+      ]
+    },
+    {
+      "id": "sg-01", "category": "style-guide",
+      "question": "Are wildcard imports allowed?",
+      "expected": [ { "source": "javaguide.html", "section": "3.3.1" } ]
+    },
+    {
+      "id": "sg-02", "category": "style-guide",
+      "question": "How many spaces are used for block indentation?",
+      "expected": [ { "source": "javaguide.html", "section": "4.2" } ]
+    },
+    {
+      "id": "sg-03", "category": "style-guide",
+      "question": "What is the maximum line length?",
+      "expected": [ { "source": "javaguide.html", "section": "4.4" } ]
+    },
+    {
+      "id": "sg-04", "category": "style-guide",
+      "question": "How should constant names be written?",
+      "expected": [ { "source": "javaguide.html", "section": "5.2.4" } ]
+    },
+    {
+      "id": "sg-05", "category": "style-guide",
+      "question": "Is it acceptable to ignore a caught exception?",
+      "expected": [
+        { "source": "javaguide.html", "section": "6.2" },
+        { "source": "effective-java.pdf", "chapter": "10 Exceptions", "section": "Item 77", "pages": "310-310" }
+      ]
+    },
+    {
+      "id": "dj-01", "category": "modern-java",
+      "question": "How do I create virtual threads and when are they useful?",
+      "expected": [ { "source": "https://dev.java/learn/new-features/virtual-threads/" } ]
+    },
+    {
+      "id": "dj-02", "category": "modern-java",
+      "question": "How do I convert an imperative for loop into a stream pipeline?",
+      "expected": [
+        { "source": "https://dev.java/learn/refactoring-to-functional-style/" },
+        { "source": "effective-java.pdf", "chapter": "7 Lambdas and Streams", "section": "Item 45", "pages": "203-209" }
+      ]
+    },
+    {
+      "id": "dj-03", "category": "modern-java",
+      "question": "How do I read and write text files with the Files API?",
+      "expected": [
+        { "source": "https://dev.java/learn/tutorial/mastering-the-api/modern-io/", "section": "Reading Text Files" },
+        { "source": "https://dev.java/learn/tutorial/mastering-the-api/modern-io/", "section": "Writing Text Files" },
+        { "source": "https://dev.java/learn/tutorial/mastering-the-api/modern-io/", "section": "The Files API" }
+      ]
+    },
+    {
+      "id": "dj-04", "category": "modern-java",
+      "question": "What are method handles and how do they compare to reflection?",
+      "expected": [
+        { "source": "https://dev.java/learn/introduction_to_method_handles/", "section": "What are method handles" },
+        { "source": "https://dev.java/learn/introduction_to_method_handles/", "section": "Method Handles vs Reflection API" }
+      ]
+    },
+    {
+      "id": "dj-05", "category": "modern-java",
+      "question": "What are the rules for naming variables?",
+      "expected": [
+        { "source": "https://dev.java/learn/language-basics/variables/", "section": "Naming Variables" },
+        { "source": "javaguide.html", "section": "5.2.7" },
+        { "source": "effective-java.pdf", "chapter": "9 General Programming", "section": "Item 68", "pages": "289-292" }
+      ]
+    },
+    {
+      "id": "para-01", "category": "paraphrased",
+      "question": "My class constructor has 8 parameters and it's hard to read, what should I do?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "2 Creating and Destroying Objects", "section": "Item 2", "pages": "10-16" }
+      ]
+    },
+    {
+      "id": "para-02", "category": "paraphrased",
+      "question": "How do I notify several objects automatically when one object changes?",
+      "expected": [
+        { "source": "head-first-design-patterns.pdf", "chapter": "2: the Observer Pattern", "pages": "37-78" }
+      ]
+    },
+    {
+      "id": "para-03", "category": "paraphrased",
+      "question": "My method is 200 lines long, how should I split it?",
+      "expected": [
+        { "source": "clean-code.pdf", "chapter": "Chapter 3: Functions", "pages": "31-51" }
+      ]
+    },
+    {
+      "id": "para-04", "category": "paraphrased",
+      "question": "I keep getting NullPointerException when a list is missing, how should my method behave?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "8 Methods", "section": "Item 54", "pages": "247-248" },
+        { "source": "clean-code.pdf", "chapter": "Chapter 7: Error Handling", "section": "Don't Return Null", "pages": "110-111" }
+      ]
+    },
+    {
+      "id": "para-05", "category": "paraphrased",
+      "question": "How can I stop other code from changing my object after I create it?",
+      "expected": [
+        { "source": "effective-java.pdf", "chapter": "4 Classes and Interfaces", "section": "Item 17", "pages": "80-86" }
+      ]
+    },
+    { "id": "off-01", "category": "off-topic", "question": "How do I bake sourdough bread at home?", "expected": [] },
+    { "id": "off-02", "category": "off-topic", "question": "What is the offside rule in football?", "expected": [] },
+    { "id": "off-03", "category": "off-topic", "question": "How do I configure an ingress controller in Kubernetes?", "expected": [] },
+    { "id": "off-04", "category": "off-topic", "question": "How do I write a window function in PostgreSQL?", "expected": [] },
+    { "id": "off-05", "category": "off-topic", "question": "What is the capital of Australia?", "expected": [] },
+    { "id": "off-06", "category": "off-topic", "question": "How do I configure a datasource in Spring Boot?", "expected": [] },
+    { "id": "off-07", "category": "off-topic", "question": "How do I fix a LazyInitializationException in Hibernate?", "expected": [] }
+  ]
+}
