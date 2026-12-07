@@ -38,7 +38,7 @@ flowchart LR
     F --> G["Embedding de la question"]
     G --> E
     E --> H["Top 30 → max 2 par section<br/>→ MMR λ 0,7 → top 5"]
-    H --> I{"Reranker cross-encoder<br/>score ≥ −1,0 ?"}
+    H --> I{"Reranker cross-encoder<br/>score ≥ −2,0 ?"}
     I -->|non| R["Information non trouvée<br/>(LLM non appelé)"]
     I -->|oui| J["Prompt : passages numérotés<br/>+ règles (5 parties, refus)"]
     J --> K["LLM : Groq, Gemini ou mock<br/>(JSON au schéma strict)"]
@@ -172,12 +172,13 @@ Recherche (étape 3), 45 questions avec réponse connue (source + chapitre + pag
 
 Réponses de bout en bout (étape 7, Groq `openai/gpt-oss-120b`, 45 questions et 26 pièges) :
 
-| Mesure | Résultat |
-|---|---|
-| Vraies questions au statut attendu | 42/45 (3 refus de la recherche) |
-| Citations valides, source attendue citée | 42/42, 42/42 |
-| Code qui compile (`javac --release 21`) | 23/38 avec le prompt v2 ; le prompt v3 exige du code autonome |
-| Pièges refusés sans appel au LLM | 24/26 |
+| Mesure | Prompt v2, seuil −1,0 | Final : prompt v3, seuil −2,0 |
+|---|---|---|
+| Vraies questions au statut attendu | 42/45 | 42/45 (2 refus de la recherche, 1 génération en échec) |
+| Citations valides, source attendue citée | 42/42, 42/42 | 42/42, 42/42 |
+| Code qui compile (`javac --release 21`) | 23/38 | 40/42 |
+| Réponses ANSWERED avec un bloc vide | 4 | 0 |
+| Pièges au statut accepté | 24/26 | 25/26 |
 
 Détail, expériences ratées et analyse des échecs : [docs/RESULTS.md](docs/RESULTS.md) ; grille d'évaluation
 manuelle : [docs/eval-grid.md](docs/eval-grid.md).

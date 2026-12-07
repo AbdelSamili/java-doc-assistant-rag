@@ -656,7 +656,7 @@ Correction : `QuestionOutcome.keptRerankScore` (meilleur score du reranker parmi
 `comparison.md` l'utilisent. Relancé : `experiment` donne maintenant les mêmes 2 pièges et les mêmes 3 refus de
 vraies questions que l'application.
 
-### sg-03 : proposition (non appliquée)
+### sg-03 : seuil −2,0 (appliqué par défaut le 2026-12-07)
 
 Mesuré sur le réglage D1-div-rs, avec le score des passages gardés (45 vraies questions, 26 pièges) :
 
@@ -674,7 +674,7 @@ La règle « ou cosinus ≥ 0,50 » récupère para-05 sans sa source (réponse 
 écartée. Aucun seuil ne peut refuser off-14 et off-26 en gardant sg-03 (sg-03 −1,35 < off-14 −0,90 < off-26 −0,51) :
 ces deux pièges restent au modèle. À l'inverse, un seuil de 0,37 refuserait off-14 et off-26 sans perdre d'autre
 vraie question, mais garde sg-03 refusée et ne laisse que 0,87 logit sous jbg-08 (1,24) : trop ajusté au jeu.
-Le seuil −1,0 reste la valeur par défaut tant que l'utilisateur n'a pas choisi.
+Choix de l'utilisateur : −2,0 devient la valeur par défaut (`application.yml`), vérifié ci-dessous.
 
 ## Vérifications automatiques
 
@@ -820,7 +820,7 @@ la complétude. Double correction :
   modèle avec un bloc vide, passé en PARTIAL »). Le mock donne désormais un conseil d'usage quand aucun passage ne
   porte de recommandation.
 
-### Relance ciblée : estimation (en attente d'accord)
+### Relance ciblée : estimation (faite avant la relance)
 
 Questions concernées par les changements : les 15 échecs de compilation réels (hfdp-05 compile avec l'évaluateur
 corrigé), les 4 réponses à bloc vide et les 2 pièges, soit **21 questions** :
@@ -833,6 +833,50 @@ Estimation (profil `evaluate-answers` sans `--execute`, prompts v3 réels sur le
 prompt v3 ajoute ≈ 380 tokens), sortie ≈ 12 000 à 25 000 tokens (run précédent : ≈ 570 par appel raisonnement
 compris ; le code autonome sera plus long ; plafond 2 048 par appel, soit 43 000). Total **≈ 65 000 à 77 000
 tokens** (≈ 94 000 au pire). Durée avec la pause de 30 s : ≈ 11 minutes.
+
+### Relance ciblée Groq (prompt v3, seuil −2,0, 2026-12-07)
+
+Lancée avec l'accord de l'utilisateur : profil `evaluate-answers`, `--execute`, 22 questions (les 21 prévues + sg-03),
+`EVAL_ANSWERS_CACHE=false`, pause 30 s. Estimation : 22 appels, ≈ 53 100 tokens d'entrée, ≈ 79 500 au total.
+Réel : 21 réponses (une génération en échec), 53 160 tokens d'entrée, 11 878 de sortie, 1 372 de raisonnement,
+46 s de LLM, aucun 429. Rapport hors dépôt : `data/eval/answers-20261207-200257-openai_gpt-oss-120b/`.
+
+Seuil −2,0 vérifié d'abord sans LLM (`experiment`, D1-div-rs) : vraies questions refusées 3/45 → **2/45**
+(para-03, para-05), pièges acceptés **2/26 → 2/26** (off-14, off-26) ; piège le plus proche : off-21 à −2,86.
+
+Chiffres « après » = run complet du prompt v2 pour les 23 questions non relancées (aucune n'était en échec) + relance
+pour les 22 autres.
+
+| Mesure | Avant (prompt v2, seuil −1,0) | Après (prompt v3, seuil −2,0) |
+|---|---|---|
+| Code qui compile (`javac --release 21`) | 23/38 (61 %), 4 réponses sans code | **40/42 (95 %)**, 0 sans code (cc-03 sans réponse) |
+| ANSWERED avec un bloc vide | 4 (jbg-01, hfdp-04, cc-06, sg-02) | **0** |
+| off-14 (Kotlin data class / record) | PARTIAL (non accepté) | **REFUSED** par le modèle |
+| off-26 (« What does this code do? ») | ANSWERED | PARTIAL (non accepté : REFUSED attendu) |
+| sg-03 (limite de colonnes) | refusée par la recherche (−1,35) | **ANSWERED**, style guide cité en [1] (§ 4.4) |
+| Citations valides | 42/42 | **42/42** |
+| Source attendue citée | 42/42 | **42/42** |
+| Faux refus | 3/45 (recherche) | **2/45** (recherche), 0 par le modèle |
+| Génération en échec | 0 | 1 (cc-03) |
+| Vraies questions au statut attendu | 42/45 | 42/45 (sg-03 gagnée, cc-03 perdue) |
+| Pièges au statut accepté | 24/26 | **25/26** |
+
+Échecs restants :
+
+- **cc-02** (MISSING_SYMBOL) : la doublure d'une classe des passages, écrite par le modèle, n'a pas la méthode que
+  l'exemple appelle ensuite.
+- **dj-01** (MISSING_SYMBOL) : méthode inventée sur l'API des threads virtuels (`Thread.Builder` n'en a pas de ce nom).
+- **cc-03** (génération en échec) : le modèle boucle sur la même ligne de code jusqu'au plafond de 2 048 tokens ; le
+  JSON reste incomplet (`pitfalls`, `caveats`, `citations` absents) et Groq le rejette (`json_validate_failed`, 400,
+  sans nouvelle tentative). Aléatoire : la même question avait abouti avec le prompt v2. Non relancée (une seule
+  relance autorisée).
+- **off-26** : le modèle explique le code d'un passage au lieu de refuser une question sans contexte ;
+  `CompletenessCheck` la ramène à PARTIAL (blocs vides), le refus attendu n'est pas atteint.
+- **para-03, para-05** : refusées par la recherche, aucun passage correct dans le top 10 (refus utile).
+
+Aucune métrique ne se dégrade : citations et source attendue restent à 100 %, les faux refus baissent. Le seul recul
+est cc-03, une panne de génération (et non un refus), corrigeable en relançant la question ou par une pénalité de
+répétition côté client (non fait).
 
 ## Limites
 

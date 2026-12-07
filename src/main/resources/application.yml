@@ -82,7 +82,7 @@ assistant:
       candidates: ${RETRIEVAL_RERANK_CANDIDATES:20}   # candidats relus en mode reorder
     refusal:                                      # aucun passage si le meilleur score est sous le seuil
       score: ${RETRIEVAL_REFUSAL_SCORE:reranker}  # none, cosine ou reranker (cosine : seuil 0.464 mesuré)
-      threshold: ${RETRIEVAL_REFUSAL_THRESHOLD:-1.0}   # logit du cross-encoder (docs/RESULTS.md)
+      threshold: ${RETRIEVAL_REFUSAL_THRESHOLD:-2.0}   # logit du cross-encoder (docs/RESULTS.md, étape 7 : -2,0)
   reranker:                                       # téléchargé, non versionné (commande dans CLAUDE.md)
     model-path: ${RERANKER_MODEL:data/models/ms-marco-MiniLM-L-6-v2/model.onnx}
     tokenizer-path: ${RERANKER_TOKENIZER:data/models/ms-marco-MiniLM-L-6-v2/tokenizer.json}

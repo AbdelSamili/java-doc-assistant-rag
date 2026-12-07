@@ -56,8 +56,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
    Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
 5. API REST (`api/`) + service d'orchestration (**fait**, vérifié en réel avec pgvector + mock)
 6. Frontend React + Vite dans `frontend/` (**6a fait** : interface, tests, captures)
-7. Évaluation de bout en bout des réponses (**outillage fait**, run Groq complet fait et analysé, prompt v3 ;
-   relance ciblée en attente d'accord)
+7. Évaluation de bout en bout des réponses (**fait** : run Groq complet, prompt v3, seuil −2,0, relance ciblée
+   de 22 questions ; version v1.0.0)
 8. Livraison (**fait**) : Docker Compose complet (db, backend, frontend nginx, ingestion à la demande), CI GitHub
    Actions, contrôles de sécurité du dépôt, README final ; publication GitHub après accord de l'utilisateur
 
@@ -155,7 +155,7 @@ encore 256 tokens. Head First Design Patterns : mise en page riche, le code des 
 - Évaluation : `QuestionOutcome.topRerankScore`, meilleur score sur les 5 premiers passages ; `ThresholdAnalysis`
   (seuil 0 piège, seuil d'erreurs minimales) ; tableau « Seuil de refus » dans `comparison.md`. Réglages
   `D1-div-rr`, `D1-div-rs`, `E-div`, `E-div-rr`, `E-div-rs` (index `E` = bge-small 120-190).
-- **Défaut retenu (D1-div-rs)** : D1-div + score du reranker sans reclassement + refus si logit < −1,0.
+- **Défaut retenu (D1-div-rs)** : D1-div + score du reranker sans reclassement + refus si logit < −1,0 (−2,0 depuis l'étape 7).
   Hit@1 89 %, MRR 0,919, 7/7 pièges refusés, 0 vraie question perdue dont la réponse était trouvée, ≈ 0,5 s.
   Reclassement : −4 questions au rang 1 ; bge-small : pas mieux que MiniLM ; cosinus : Hibernate à 0,024 de la
   plus faible réponse trouvée. Sans modèle : `RETRIEVAL_RERANK=false`, `RETRIEVAL_REFUSAL_SCORE=cosine`,
@@ -248,10 +248,10 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   `answers.md` (texte complet) ne va jamais dans git ; la grille versionnée ne contient que des métadonnées et
   n'est écrite que par un vrai fournisseur (pas le mock) sur un run complet.
 - Refus : l'application écarte d'abord les passages de cosinus < `min-score` (0,45), puis refuse si le meilleur
-  reranker des restants < −1,0. `QuestionOutcome.keptRerankScore` (et `ThresholdAnalysis`) reproduit ce calcul dans
+  reranker des restants < −2,0 (défaut depuis le 2026-12-07, avant −1,0). `QuestionOutcome.keptRerankScore` (et `ThresholdAnalysis`) reproduit ce calcul dans
   `experiment` (moins l'infini = tout filtré) ; avant, `experiment` notait aussi les passages filtrés (4 pièges au lieu
   de 2). Sur 26 pièges : 19 filtrés par le cosinus, 5 par le reranker, off-14 et off-26 atteignent le LLM ; sg-03
-  refusé à tort (−1,35). Proposition non appliquée : seuil −2,0 (sg-03 récupérée, aucun piège de plus).
+  refusé à tort (−1,35). Seuil −2,0 appliqué (choix de l'utilisateur) : sg-03 récupérée, 2/45 refusées, toujours 2/26 pièges acceptés.
 - Run Groq 2026-12-07 (prompt v2) : 42/45 au statut attendu, citations et source attendue 42/42, code 22/38
   (23/38 avec l'évaluateur corrigé : 11 fragments, 2 bibliothèques externes, 2 imports oubliés), 4 ANSWERED à bloc
   vide (jbg-01, hfdp-04, cc-06, sg-02), off-14 PARTIAL et off-26 ANSWERED. Détail dans `docs/RESULTS.md`.
@@ -260,9 +260,12 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   des classes des passages, JDK seul, `main`). `generation/CompletenessCheck` (dans `AnswerService`, cache compris) :
   ANSWERED avec un bloc vide → PARTIAL + remarque « Réponse incomplète : ... ». Le mock refuse « this code » et une
   technologie à majuscule absente des passages (`MockLlmClient.refusalReason`).
-- Relance ciblée préparée, **pas lancée** (accord de l'utilisateur attendu) : 21 questions, ≈ 51 300 tokens d'entrée,
-  ≈ 65 000 à 77 000 en tout, ≈ 11 min :
-  `set EVAL_ANSWERS_CACHE=false` puis `--execute --questions=jbg-05,hfdp-06,ej-04,ej-05,para-04,cc-01,cc-02,cc-03,cc-05,cc-07,sg-04,sg-05,dj-01,dj-04,dj-05,jbg-01,hfdp-04,cc-06,sg-02,off-14,off-26`.
+- **Relance ciblée faite** (2026-12-07, seule relance autorisée) : 22 questions (21 + sg-03), `EVAL_ANSWERS_CACHE=false`,
+  53 160 tokens d'entrée, aucun 429 (`data/eval/answers-20261207-200257-openai_gpt-oss-120b/`). État final (v2 pour
+  les 23 non relancées + relance) : code 40/42 (avant 23/38), 0 ANSWERED à bloc vide (avant 4), off-14 REFUSED,
+  off-26 PARTIAL (raté), sg-03 ANSWERED (style guide cité), citations et source attendue 42/42, faux refus 2/45,
+  pièges 25/26. Échecs : cc-02 et dj-01 (symbole manquant), cc-03 (boucle de répétition jusqu'au plafond de
+  2 048 tokens → Groq `json_validate_failed`, non relancée). Détail dans `docs/RESULTS.md`.
 
 ## Livraison (étape 8)
 
