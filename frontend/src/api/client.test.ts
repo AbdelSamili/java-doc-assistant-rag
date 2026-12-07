@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, API_BASE_URL, request, TIMEOUTS } from './client';
+import { ApiError, API_BASE_URL, buildUrl, request, resolveBaseUrl, TIMEOUTS } from './client';
 import { ask, getHealth, search } from './endpoints';
 
 function problem(status: number, type: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
@@ -33,6 +33,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   fetchMock.mockReset();
+});
+
+describe('base URL', () => {
+  it('defaults to the local backend and drops trailing slashes', () => {
+    expect(resolveBaseUrl(undefined)).toBe('http://localhost:8080');
+    expect(resolveBaseUrl('https://api.example.org/')).toBe('https://api.example.org');
+  });
+
+  it('uses the page origin when the configured base is empty (nginx relays /api)', () => {
+    expect(resolveBaseUrl('')).toBe('');
+    expect(buildUrl('/api/v1/search', { q: 'builder', k: 3 }, '')).toBe(
+      `${window.location.origin}/api/v1/search?q=builder&k=3`,
+    );
+  });
 });
 
 describe('endpoints', () => {

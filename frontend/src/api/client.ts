@@ -1,7 +1,14 @@
 import type { ProblemDetail } from './types';
 
-/** Adresse de l'API : VITE_API_URL, sans barre finale. */
-export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
+/**
+ * Adresse de l'API, sans barre finale : VITE_API_URL ; absente, le backend local de développement ;
+ * vide, la même origine que l'interface (image Docker : nginx relaie /api au backend).
+ */
+export function resolveBaseUrl(configured: string | undefined): string {
+  return (configured ?? 'http://localhost:8080').trim().replace(/\/+$/, '');
+}
+
+export const API_BASE_URL = resolveBaseUrl(import.meta.env.VITE_API_URL);
 
 /** Délais maximaux : une réponse du LLM peut prendre plusieurs dizaines de secondes. */
 export const TIMEOUTS = { ask: 90_000, default: 15_000 } as const;
@@ -126,8 +133,8 @@ export interface RequestOptions {
   query?: Record<string, string | number | undefined>;
 }
 
-function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = new URL(API_BASE_URL + path);
+export function buildUrl(path: string, query?: RequestOptions['query'], base: string = API_BASE_URL): string {
+  const url = new URL((base || window.location.origin) + path);
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined) {
       url.searchParams.set(name, String(value));

@@ -1,5 +1,19 @@
-# Garde-fou : le corpus et l'index (livres sous droit d'auteur) ne doivent jamais entrer dans une image.
+# Garde-fou : le corpus, l'index et les modèles (livres sous droit d'auteur) n'entrent JAMAIS dans une image.
+# Le backend n'a besoin que de pom.xml et src/ ; le frontend a son propre contexte (frontend/.dockerignore).
 data/
+*.pdf
+*.onnx
 .env
+.env.*
+!.env.example
 target/
 node_modules/
+frontend/
+docs/
+design-system/
+eval/
+.git/
+.github/
+.idea/
+.vscode/
+*.log
