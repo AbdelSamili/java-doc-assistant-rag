@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.javadocassistant.generation.AnswerCache;
 import com.javadocassistant.generation.AnswerParser;
 import com.javadocassistant.generation.AnswerStatus;
+import com.javadocassistant.generation.CompletenessCheck;
 import com.javadocassistant.generation.GenerationException;
 import com.javadocassistant.generation.LlmClient;
 import com.javadocassistant.generation.LlmRequest;
@@ -201,6 +202,50 @@ class AnswerServiceTest {
         assertThat(first.refused()).isTrue();
         assertThat(first.cited()).isEmpty();
         assertThat(llm.requests).hasSize(2);
+    }
+
+    @Test
+    void answeredWithAnEmptyBlockBecomesPartialWithACaveat() {
+        var answer = new StructuredAnswer(AnswerStatus.ANSWERED, "Builders exist [1].", "Prefer builders [1].", "",
+                List.of(), List.of(), List.of(1));
+        var service = new AnswerService(searchReturning(TestPassages.three()),
+                new ScriptedLlm(new AnswerParser().toJson(answer)), Optional.empty(), 5);
+
+        var result = service.ask("q");
+
+        assertThat(result.status()).isEqualTo(AnswerStatus.PARTIAL);
+        assertThat(result.answer().caveats()).singleElement().asString()
+                .startsWith(CompletenessCheck.CAVEAT_PREFIX)
+                .contains("exemple de code, erreurs à éviter");
+        assertThat(result.answer().explanation()).isEqualTo("Builders exist [1].");
+    }
+
+    @Test
+    void completeAnsweredAnswerIsLeftUntouched() {
+        var service = new AnswerService(searchReturning(TestPassages.three()),
+                new ScriptedLlm(new AnswerParser().toJson(TestPassages.answer())), Optional.empty(), 5);
+
+        var result = service.ask("q");
+
+        assertThat(result.status()).isEqualTo(AnswerStatus.ANSWERED);
+        assertThat(result.answer().caveats()).containsExactlyElementsOf(TestPassages.answer().caveats());
+    }
+
+    @Test
+    void mockRefusesAnUncoveredTechnologyWithEmptyBlocksAndNothingCached() {
+        var cache = Optional.of(new AnswerCache(cacheDir));
+        var service = new AnswerService(searchReturning(TestPassages.three()), new MockLlmClient(), cache, 5);
+
+        var result = service.ask("What is the difference between a Kotlin data class and a record?");
+
+        assertThat(result.status()).isEqualTo(AnswerStatus.REFUSED);
+        assertThat(result.passages()).hasSize(3); // refus du modèle, pas de la recherche
+        assertThat(result.stats().llmCalls()).isEqualTo(1);
+        assertThat(result.answer().bestPractice()).isEmpty();
+        assertThat(result.answer().codeExample()).isEmpty();
+        assertThat(result.answer().pitfalls()).isEmpty();
+        assertThat(result.cited()).isEmpty();
+        assertThat(cacheDir).isEmptyDirectory();
     }
 
     @Test

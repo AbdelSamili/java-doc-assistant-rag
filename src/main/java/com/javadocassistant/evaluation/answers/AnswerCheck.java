@@ -11,8 +11,9 @@ import java.util.Objects;
  * @param error                  message d'échec de la génération, {@code null} sinon
  * @param statusAccepted         statut parmi ceux que la question accepte
  * @param refusal                qui a refusé (recherche ou modèle), ou {@code NONE}
- * @param missingBlocks          blocs vides d'une réponse ANSWERED (explanation, bestPractice, codeExample,
- *                               pitfalls, citations) ; vide sinon
+ * @param missingBlocks          blocs vides d'une réponse ANSWERED, ou d'une réponse ANSWERED rétrogradée en
+ *                               PARTIAL par la chaîne (explanation, bestPractice, codeExample, pitfalls,
+ *                               citations) ; vide sinon
  * @param removedCitations       références [n] hors des passages fournis, retirées par la chaîne
  * @param citationsValid         aucune référence retirée et chaque numéro cité désigne un passage fourni
  * @param expectedSourceProvided la source attendue figure dans les passages donnés au modèle ({@code null} : piège
@@ -71,6 +72,11 @@ public record AnswerCheck(
     /** Refus sans appel au LLM : la recherche n'a rien trouvé et le modèle n'a pas été appelé. */
     public boolean refusedWithoutLlm() {
         return refusal == Refusal.SEARCH && llmCalls == 0;
+    }
+
+    /** Réponse ANSWERED du modèle rétrogradée en PARTIAL par la chaîne parce qu'un bloc était vide. */
+    public boolean downgraded() {
+        return status == AnswerStatus.PARTIAL && !missingBlocks.isEmpty();
     }
 
     /** Réponse avec contenu (ANSWERED ou PARTIAL). */

@@ -1,6 +1,7 @@
 # Profil d'évaluation des réponses (étape 7) : sans serveur web.
 # Sans option : estimation du coût seulement (aucun appel au LLM). --execute : appels réels, cache activé,
 # pause entre deux appels (EVAL_ANSWERS_PAUSE, défaut 30 s). --questions=jbg-01,off-08 : quelques questions.
+# EVAL_ANSWERS_CACHE=false : cache désactivé (relance ciblée après un changement de prompt).
 # Résultats : data/eval/answers-<date>-<modèle>/ (report.md, results.json, answers.md, eval-grid.md).
 spring:
   main:
@@ -15,4 +16,5 @@ logging:
 assistant:
   generation:
     cache:
-      enabled: true                       # une relance après un quota épuisé reprend sans refaire les appels
+      enabled: ${EVAL_ANSWERS_CACHE:true} # une relance après un quota épuisé reprend sans refaire les appels ;
+                                          # EVAL_ANSWERS_CACHE=false : ni lecture ni écriture (relance ciblée)

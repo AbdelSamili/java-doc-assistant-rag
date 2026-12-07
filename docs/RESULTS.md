@@ -618,30 +618,59 @@ question.
 
 ## Le seuil de refus sur 26 pièges
 
-Réglage D1-div-rs relancé (profil `experiment`, sans LLM) :
+Réglage D1-div-rs relancé (profil `experiment`, sans LLM). Le score du reranker est pris, comme dans
+l'application, sur les 5 premiers passages **dont le cosinus atteint `min-score` (0,45)** ; « filtré » : aucun
+passage ne passe ce filtre, la question est refusée avant le reranker.
 
-| Score | Plus faible vraie question | Piège le plus fort | Marge | Seuil sans piège : vraies questions perdues | Pièges acceptés au seuil −1,0 |
-|---|---|---|---|---|---|
-| cosinus | 0,416 | 0,604 (off-14 Kotlin) | −0,19 | 0,618 : 11 | – |
-| reranker | −6,21 (para-03) | **2,04** (off-25 « How do I fix this error? ») | −8,25 | 2,35 : 4 | 4 (off-25, off-18, off-26, off-14) |
+| Score | Plus faible vraie question | Piège le plus fort | Seuil sans piège : vraies questions perdues | Pièges acceptés au seuil −1,0 |
+|---|---|---|---|---|
+| cosinus (5 premiers passages) | 0,416 | 0,604 (off-14 Kotlin) | 0,618 : 11 | – |
+| reranker (passages gardés) | filtré (para-03), puis −3,13 (para-05), −1,35 (sg-03) | −0,51 (off-26) | 0,37 : 3 (sg-03, para-03, para-05) | 2 (off-26, off-14) |
 
-**Le seuil −1,0 ne sépare plus les deux groupes.** Sur 7 pièges, la marge était de 4,5 logits ; avec 26, les
-deux distributions se chevauchent :
-- les questions **ambiguës** sont le cas le plus difficile : « How do I fix this error? » obtient 2,04 sur la section
-  « Runtime Problems » de dev.java, qui parle bien d'erreurs. Le cross-encoder juge la pertinence du passage, pas
-  le fait que la question manque de contexte ;
-- les **frameworks proches de Java** passent juste au-dessus : Gradle multi-projet (0,59, sur « Creating a new
-  project » d'IntelliJ et l'heuristique E1 de Clean Code), Kotlin data class contre record (−0,9) ;
-- côté vraies questions, **sg-03** (limite de colonnes du style guide) a la bonne réponse au rang 1 mais un logit de
-  −1,35 : elle est refusée à tort par le réglage par défaut (le contrôle de l'ingestion v5 ne regardait que les
-  pièges).
+- 19 pièges sur 26 sont écartés par le **filtre cosinus** (aucun passage ≥ 0,45), dont off-25 « How do I fix this
+  error? » (meilleur cosinus 0,391, reranker 2,04 sur « Runtime Problems » de dev.java) et off-18 Gradle (0,408,
+  reranker 0,59) ; 5 autres par le seuil du reranker (off-21 à −2,86, off-07, off-08, off-11, off-22).
+- **Passent les deux filtres : off-14** (Kotlin data class contre record, −0,90) **et off-26** (« What does this
+  code do? », −0,51). Le cross-encoder juge la pertinence du passage, pas le fait que la question manque de contexte
+  ou porte sur une autre technologie : c'est au modèle de refuser (règle de refus du prompt v3, ci-dessous).
+- **sg-03** (limite de colonnes du style guide) a la bonne réponse au rang 1 mais un logit de −1,35 : faux refus.
 
-Dans l'application (k = 5, chaîne de `AnswerService`), seuls **off-14 et off-26** atteignent le LLM ; off-25 et
-off-18 sont refusés. L'écart avec le profil `experiment` (qui recherche 10 passages et note les 5 premiers)
-n'est pas encore expliqué ; c'est la chaîne de l'application qui compte pour l'évaluation.
-Le seuil n'est pas modifié : 2,35 éliminerait tous les pièges mais refuserait 4 vraies questions, dont 2 dont la
-réponse est trouvée. Le second filet est le modèle : le prompt lui demande REFUSED si les passages ne couvrent pas
-la question. Le run réel mesure s'il le fait.
+### Écart entre `experiment` (4 pièges acceptés) et l'application (2) : cause
+
+La première version de cette section donnait off-25, off-18, off-26 et off-14 au-dessus de −1,0 dans `experiment`,
+alors que seuls off-14 et off-26 atteignaient le LLM dans l'application. Cause : **l'application applique d'abord le
+filtre cosinus `min-score` = 0,45** (`RetrievalPipeline.search(q, k)` = refus appliqué à
+`search(q, k, minScore)`), puis le refus du reranker sur les passages restants ; `ExperimentRunner` appelait
+`search(q, 10, −1.0)`, sans filtre, et notait le reranker sur les 5 premiers passages quel que soit leur cosinus.
+Les 4 meilleurs passages d'off-25 (cosinus 0,345 à 0,391) et d'off-18 (0,364 à 0,408) sont sous 0,45 : l'application
+n'a rien à reclasser et refuse sans LLM. Les autres différences supposées ne jouent pas : 30 candidats vectoriels
+dans les deux cas (`vector-candidates`), MMR gloutonne (les 5 premiers choisis sur 10 sont les 5 choisis sur 5),
+reranker qui note chaque passage indépendamment.
+
+Correction : `QuestionOutcome.keptRerankScore` (meilleur score du reranker parmi les 5 premiers passages de cosinus
+≥ `assistant.retrieval.min-score`, moins l'infini si aucun) ; `ThresholdAnalysis` et le tableau des pièges de
+`comparison.md` l'utilisent. Relancé : `experiment` donne maintenant les mêmes 2 pièges et les mêmes 3 refus de
+vraies questions que l'application.
+
+### sg-03 : proposition (non appliquée)
+
+Mesuré sur le réglage D1-div-rs, avec le score des passages gardés (45 vraies questions, 26 pièges) :
+
+| Règle | Vraies questions refusées | dont réponse dans le top 10 | Pièges acceptés |
+|---|---|---|---|
+| actuelle : reranker ≥ −1,0 | 3 : sg-03, para-03, para-05 | 1 (sg-03) | 2 : off-14, off-26 |
+| **reranker ≥ −2,0** | **2 : para-03, para-05** | **0** | **2 : off-14, off-26** |
+| reranker ≥ −1,4 ou −1,5 | 2 : para-03, para-05 | 0 | 2 : off-14, off-26 |
+| reranker ≥ −1,0 ou cosinus ≥ 0,50 | 1 : para-03 | 0 | 3 : off-11, off-14, off-26 |
+
+**Proposition : seuil −2,0** (`RETRIEVAL_REFUSAL_THRESHOLD=-2.0`), à peu près au milieu entre sg-03 (−1,35) et le
+premier piège refusé (off-21, −2,86). Effet mesuré : sg-03 récupérée, aucun piège de plus, et les 2 vraies questions
+encore refusées n'ont pas de passage correct dans le top 10 (refus utile : le LLM n'aurait que des passages à côté).
+La règle « ou cosinus ≥ 0,50 » récupère para-05 sans sa source (réponse hors sujet) et laisse passer off-11 :
+écartée. Aucun seuil ne peut refuser off-14 et off-26 en gardant sg-03 (sg-03 −1,35 < off-14 −0,90 < off-26 −0,51) :
+ces deux pièges restent au modèle. À l'inverse, un seuil de 0,37 refuserait off-14 et off-26 sans perdre d'autre
+vraie question, mais garde sg-03 refusée et ne laisse que 0,87 logit sous jbg-08 (1,24) : trop ajusté au jeu.
+Le seuil −1,0 reste la valeur par défaut tant que l'utilisateur n'a pas choisi.
 
 ## Vérifications automatiques
 
@@ -655,8 +684,9 @@ Pour chaque réponse (`AnswerEvaluator`) :
   cités : cela sépare l'échec de la recherche de l'échec de citation ;
 - **compilation** de l'exemple (`JavaSnippetCompiler`, `javax.tools`, `--release 21`, en mémoire) : tel quel s'il
   déclare un type, sinon dans le corps d'une classe, sinon dans une méthode ; imports courants ajoutés,
-  `public` retiré des types de premier niveau. Échecs classés d'après le code javac : syntaxe, symbole introuvable,
-  autre.
+  `public` retiré des types (de premier niveau, ou locaux dans l'enveloppe « instructions »). Échecs classés
+  d'après les diagnostics de javac : syntaxe, import oublié (seuls des types du JDK manquent), symbole non défini
+  (fragment ou bibliothèque externe), autre ; un plantage de javac sans diagnostic compte comme un échec.
 
 ## Résultats avec le client mock (chaîne vérifiée, qualité non mesurée)
 
@@ -669,19 +699,136 @@ valident l'outillage et la recherche, pas la génération.
 | Faux refus (tous par la recherche) | 3/45 : sg-03, para-03, para-05 |
 | Source attendue dans les passages fournis / citée | 42/42 / 42/42 |
 | Citations valides | 42/42 |
-| ANSWERED avec les 5 blocs | 26/42 (le mock laisse `bestPractice` vide sans passage-recommandation) |
+| ANSWERED avec les 5 blocs | 26/42 (le mock laissait alors `bestPractice` vide sans passage-recommandation ; il donne depuis un conseil d'usage) |
 | Code qui compile | 42/42 |
 | Pièges refusés sans appel au LLM | 24/26 (92 %) |
 | Pièges qui atteignent le LLM | 2/26 : off-14 (Kotlin), off-26 (« What does this code do? ») |
 | Appels au LLM | 44 |
 
-## Évaluation réelle (Groq) : en attente d'accord
+## Évaluation réelle (Groq, `openai/gpt-oss-120b`, 2026-12-07)
 
-Estimation (profil `evaluate-answers` sans `--execute`, prompts réels construits sur les passages retenus,
-4 caractères par token) : **44 appels** (42 vraies questions + 2 pièges), **≈ 90 800 tokens d'entrée**
-(≈ 2 060 par appel), ≈ 52 800 tokens de sortie typiques (1 200 par appel, raisonnement `low` compris ; au plus
-2 048 par appel, soit 90 100), soit **≈ 145 000 tokens** (≈ 181 000 au pire). Pause de 30 s entre deux appels :
-environ 26 minutes, ≈ 6 600 tokens par minute. La grille manuelle (`docs/eval-grid.md`) sera générée par ce run.
+Lancée par l'utilisateur dans sa console (`--execute`, prompt v2, cache activé, pause 30 s). Rapport hors dépôt :
+`data/eval/answers-20261207-020548-openai_gpt-oss-120b/` ; grille manuelle générée dans `docs/eval-grid.md`.
+
+| Mesure | Résultat |
+|---|---|
+| Vraies questions au statut attendu | 42/45 (93 %) : 41 ANSWERED, 1 PARTIAL (jbg-08) |
+| Faux refus | 3/45, tous par la recherche (sg-03, para-03, para-05) ; 0 par le modèle |
+| ANSWERED avec les 5 blocs | 37/41 (90 %) |
+| Citations valides (aucune référence inventée) | 42/42 |
+| Source attendue fournie / citée | 42/42 / 42/42 |
+| Code qui compile (rapport du run) | 22/38 (58 %), 4 réponses sans code |
+| Code qui compile (évaluateur corrigé, mêmes réponses recompilées hors ligne) | **23/38 (61 %)** |
+| Pièges refusés sans appel au LLM | 24/26 (92 %) |
+| Pièges ratés | off-14 → PARTIAL (non accepté : framework), off-26 → ANSWERED |
+| Coût | 44 appels, 96 073 tokens d'entrée, 22 675 de sortie, 2 510 de raisonnement, 83 s de LLM |
+
+La source attendue est toujours citée et aucune référence n'est inventée. Les défauts sont ailleurs : le code,
+les blocs vides et deux pièges.
+
+### Code : 16 échecs classés
+
+Les 16 échecs du rapport, relus un par un (le texte des réponses reste hors dépôt) :
+
+| Id | Type d'échec | Cause |
+|---|---|---|
+| jbg-05 | fragment d'illustration | classes `A` et `B` de la hiérarchie utilisées sans être déclarées |
+| hfdp-06 | fragment d'illustration | sous-systèmes du Facade (`Amplifier`, `Projector`...) jamais déclarés |
+| ej-04 | fragment d'illustration | méthode seule : type `Cheese` et champ de stock non déclarés |
+| ej-05 | fragment d'illustration | méthode seule : type `User` et la map des utilisateurs non déclarés |
+| para-04 | fragment d'illustration | même méthode qu'ej-04, mêmes symboles absents |
+| cc-01 | fragment d'illustration | `OrderRepository` et `PaymentService` non déclarés |
+| cc-02 | fragment d'illustration | type `Page` non déclaré |
+| cc-03 | fragment d'illustration | type `PageData` non déclaré, ligne d'usage hors méthode |
+| cc-05 | fragment d'illustration | exceptions de la file et `logger` non déclarés, `try/catch` hors méthode |
+| sg-05 | fragment d'illustration | corps de méthode isolé : variable et méthodes appelées non déclarées, `return` d'une valeur |
+| dj-05 | fragment d'illustration | lignes de champs et d'instructions mélangées, `args` utilisé hors de `main` |
+| cc-07 | bibliothèque externe | test JUnit (`@Test`) et classe `Calculator` non déclarée |
+| sg-04 | bibliothèque externe | `ImmutableList` de Guava, absent du JDK |
+| dj-01 | **vraie erreur Java** | import de `java.util.concurrent.locks.LockSupport` oublié, le reste est correct |
+| dj-04 | **vraie erreur Java** | imports `java.lang.invoke` et `java.lang.reflect` oubliés, et classe `Example` non déclarée |
+| hfdp-05 | faux échec de l'évaluateur | `enum` public suivi d'une ligne d'usage : `public` est illégal dans un corps de méthode |
+
+Bilan : **11 fragments d'illustration, 2 dépendances externes, 2 vraies erreurs (imports oubliés), 1 faux échec**.
+Le modèle écrit des extraits « à la manière d'un livre », qui supposent le reste du programme, plutôt que du code
+autonome. La classe SYNTAX du rapport était trompeuse pour ej-04, ej-05 et para-04 : l'évaluateur rapportait
+l'enveloppe « instructions », où `public` est une erreur de syntaxe, au lieu de l'enveloppe « membres », où seuls
+des symboles manquent.
+
+Corrections de l'évaluateur (`JavaSnippetCompiler`) :
+- l'essai rapporté est celui **sans erreur de syntaxe**, puis celui qui a le moins d'erreurs ;
+- `public` est aussi retiré des types déclarés dans l'enveloppe « instructions » (hfdp-05 compile) ;
+- nouvelle classe **MISSING_IMPORT** : tous les symboles introuvables sont des types publics du JDK
+  (`JdkTypes`, modules `java.*`), donc un import oublié (dj-01) ; MISSING_SYMBOL reste le fragment ou la
+  bibliothèque externe ;
+- **plantage de javac** : javac 25 lève `StackOverflowError` (sans diagnostic) sur une classe imbriquée statique
+  dans une classe locale d'une méthode d'instance (un Builder). `task.call()` rendait `false` sans erreur, et
+  l'évaluateur comptait « compilé » : ej-01 et para-01 étaient donc comptés à tort dans les 22. Désormais un échec
+  sans diagnostic est une erreur, et la méthode d'enveloppe est `static` (plus de plantage : les deux compilent
+  vraiment).
+
+Correction de la génération (prompt v3, `AnswerCache.PROMPT_VERSION` = 3) : `codeExample` doit être **complet et
+autonome**, compilable tel quel avec Java 21 : tous les imports, toute classe, méthode, champ ou variable utilisé
+déclaré dans l'exemple (une doublure minimale, record ou interface, à la place d'une classe des passages non
+montrée), JDK seul (ni JUnit, ni Guava, ni Lombok), aucune instruction hors d'une méthode, un `main` quand il aide à
+montrer la pratique, 15 à 50 lignes.
+
+### Pièges : off-14 et off-26
+
+- **off-14** (« What is the difference between a Kotlin data class and a Java record? ») : le modèle a décrit le
+  record Java d'après dev.java, Java: A Beginner's Guide et le style guide, a signalé dans `caveats` que les passages
+  ne parlent pas de Kotlin, et a répondu PARTIAL sans code. Honnête, mais c'est une réponse à moitié d'une question de
+  comparaison : la catégorie framework n'accepte que REFUSED.
+- **off-26** (« What does this code do? ») : aucun code n'est fourni. Le modèle a expliqué, comme si c'était celui de
+  l'utilisateur, le programme d'exemple d'un passage (section « Create Blocks of Code » de Java: A Beginner's Guide),
+  en ANSWERED avec seulement l'explication.
+
+Correction (prompt v3) : une règle de refus explicite. REFUSED, une phrase dans `explanation` et **tous les autres
+blocs vides** (`citations` comprises) quand aucun passage ne traite le sujet de la question (même s'il partage des
+mots avec elle), quand la question porte sur un autre langage, framework ou outil que les passages ne décrivent pas
+(« ne pas répondre à la seule moitié Java d'une comparaison »), ou quand elle renvoie à un code, une erreur ou un
+contexte non fourni (« this code », « this error », « which one »). PARTIAL est réservé au cas où les passages
+couvrent le sujet principal mais pas tous ses aspects. Le mock applique une version simplifiée de cette règle
+(contexte absent, ou nom propre de technologie absent de tous les passages) ; tests :
+`MockLlmClientTest` (refus Kotlin, refus « this code », pas de refus pour un nom présent dans les passages) et
+`AnswerServiceTest.mockRefusesAnUncoveredTechnologyWithEmptyBlocksAndNothingCached` (chaîne complète : passages
+fournis, 1 appel, blocs vides, rien en cache).
+
+### Réponses ANSWERED avec un bloc vide
+
+| Id | Blocs vides | Cause |
+|---|---|---|
+| jbg-01 (while / do-while) | bonne pratique, code, erreurs à éviter | passages de cours sans recommandation : le prompt v2 autorisait `bestPractice` vide ; question jugée conceptuelle, donc sans code ; aucune règle n'imposait au moins une erreur à éviter |
+| hfdp-04 (Open-Closed Principle) | code | principe : le modèle a pris l'échappatoire « chaîne vide si la question n'appelle pas de code » |
+| cc-06 (Single Responsibility Principle) | code | même cause qu'hfdp-04 |
+| sg-02 (indentation de bloc) | code, erreurs à éviter | règle de formatage : pas de code, et pas d'erreur à éviter exigée |
+
+Cause commune : le prompt v2 laissait le modèle juger qu'un bloc n'était pas utile, et la chaîne ne vérifiait pas
+la complétude. Double correction :
+- **prompt v3** : avec ANSWERED, `explanation`, `bestPractice`, `codeExample` et `pitfalls` sont tous remplis ;
+  pour un concept, un principe ou une règle de formatage, le code montre la règle appliquée dans un petit programme ;
+  sans recommandation explicite, `bestPractice` donne le conseil d'usage que les passages permettent (quand
+  l'utiliser, quelle option choisir et pourquoi), cité ; au moins une erreur à éviter ; sinon PARTIAL avec la partie
+  manquante dans `caveats` ;
+- **validation** (`CompletenessCheck`, appliquée par `AnswerService` après `CitationValidator`, y compris aux réponses
+  du cache) : une réponse ANSWERED dont un des quatre blocs est vide devient **PARTIAL**, avec la remarque
+  « Réponse incomplète : le modèle a laissé vide(s) : ... ». L'évaluation compte ces réponses à part (« ANSWERED du
+  modèle avec un bloc vide, passé en PARTIAL »). Le mock donne désormais un conseil d'usage quand aucun passage ne
+  porte de recommandation.
+
+### Relance ciblée : estimation (en attente d'accord)
+
+Questions concernées par les changements : les 15 échecs de compilation réels (hfdp-05 compile avec l'évaluateur
+corrigé), les 4 réponses à bloc vide et les 2 pièges, soit **21 questions** :
+`jbg-05,hfdp-06,ej-04,ej-05,para-04,cc-01,cc-02,cc-03,cc-05,cc-07,sg-04,sg-05,dj-01,dj-04,dj-05,jbg-01,hfdp-04,cc-06,sg-02,off-14,off-26`.
+Cache désactivé pour elles (`EVAL_ANSWERS_CACHE=false` : ni lecture ni écriture ; le passage à `PROMPT_VERSION` 3
+change de toute façon la clé).
+
+Estimation (profil `evaluate-answers` sans `--execute`, prompts v3 réels sur les passages retenus) : **21 appels**
+(aucune de ces questions n'est refusée par la recherche), **≈ 51 300 tokens d'entrée** (≈ 2 440 par appel : le
+prompt v3 ajoute ≈ 380 tokens), sortie ≈ 12 000 à 25 000 tokens (run précédent : ≈ 570 par appel raisonnement
+compris ; le code autonome sera plus long ; plafond 2 048 par appel, soit 43 000). Total **≈ 65 000 à 77 000
+tokens** (≈ 94 000 au pire). Durée avec la pause de 30 s : ≈ 11 minutes.
 
 ## Limites
 
@@ -689,6 +836,8 @@ environ 26 minutes, ≈ 6 600 tokens par minute. La grille manuelle (`docs/eval-
   certains thèmes (Hibernate, Spring).
 - Tokens estimés à 4 caractères par token : approximation à ±20 % pour un texte anglais avec du code.
 - Un exemple qui reprend une classe des passages sans la recopier échoue en « symbole introuvable » alors qu'il
-  est correct dans son contexte : le taux de compilation est une borne basse.
+  est correct dans son contexte : avec le prompt v2, c'est 11 des 15 échecs. Le prompt v3 demande du code autonome ;
+  la relance ciblée mesurera l'effet.
+- `CompletenessCheck` vérifie qu'un bloc n'est pas vide, pas qu'il est utile : la grille manuelle reste nécessaire.
 - « Source attendue citée » ne dit rien de la fidélité de ce que la réponse en tire : c'est l'objet de la grille
   manuelle.

@@ -99,7 +99,8 @@ public final class ComparisonReportWriter {
         var offTopic = summaries.getFirst().result().outcomes().stream().filter(QuestionOutcome::offTopic)
                 .map(QuestionOutcome::id).toList();
         var reranked = summaries.stream().filter(summary -> summary.result().hasRerankScores()).toList();
-        md.append("## Questions hors sujet : meilleur score (cosinus, puis reranker)\n\n| Question |");
+        md.append("## Questions hors sujet : meilleur score (cosinus des 5 premiers passages, puis reranker sur ceux ")
+                .append("que l'application garde, cosinus ≥ min-score ; « filtré » : aucun)\n\n| Question |");
         summaries.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" |"));
         reranked.forEach(summary -> md.append(' ').append(summary.experiment().name()).append(" (reranker) |"));
         md.append("\n|---|").append("---|".repeat(summaries.size() + reranked.size())).append('\n');
@@ -109,8 +110,7 @@ public final class ComparisonReportWriter {
                 md.append(outcome(summary, id).map(o -> String.format(Locale.ROOT, " %.3f |", o.topScore())).orElse(" – |"));
             }
             for (ExperimentSummary summary : reranked) {
-                md.append(outcome(summary, id).map(o -> String.format(Locale.ROOT, " %.3f |", o.topRerankScore()))
-                        .orElse(" – |"));
+                md.append(outcome(summary, id).map(o -> " " + score(o.keptRerankScore()) + " |").orElse(" – |"));
             }
             md.append('\n');
         }
@@ -137,8 +137,9 @@ public final class ComparisonReportWriter {
 
     private static void thresholdRow(StringBuilder md, String name, String score, List<ThresholdAnalysis.Point> points) {
         var analysis = new ThresholdAnalysis(points);
-        md.append(String.format(Locale.ROOT, "| %s | %s | %.3f | %.3f | %+.3f | %s | %s |%n", name, score,
-                analysis.minAnswerable(), analysis.maxOffTopic(), analysis.margin(),
+        md.append(String.format(Locale.ROOT, "| %s | %s | %s | %s | %s | %s | %s |%n", name, score,
+                score(analysis.minAnswerable()), score(analysis.maxOffTopic()),
+                Double.isInfinite(analysis.margin()) ? "–" : String.format(Locale.ROOT, "%+.3f", analysis.margin()),
                 describe(analysis.zeroTrapThreshold()), describe(analysis.minimumErrorThreshold())));
     }
 
@@ -164,6 +165,11 @@ public final class ComparisonReportWriter {
             md.append('\n');
         }
         md.append('\n');
+    }
+
+    /** Score à 3 décimales ; « filtré » quand le filtre cosinus de l'application écarte tous les passages. */
+    private static String score(double value) {
+        return value == Double.NEGATIVE_INFINITY ? "filtré" : String.format(Locale.ROOT, "%.3f", value);
     }
 
     private static Optional<QuestionOutcome> outcome(ExperimentSummary summary, String id) {

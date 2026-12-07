@@ -29,8 +29,13 @@ public record CompilationResult(Status status, Wrapping wrapping, FailureKind fa
     public enum FailureKind {
         /** Code incomplet ou mal formé (« ; attendu », début d'expression illégal...). */
         SYNTAX,
-        /** Type, méthode ou paquet introuvable (souvent une classe des passages, non reproduite). */
+        /**
+         * Classe, méthode ou variable utilisée mais jamais définie : fragment d'illustration (classe des passages
+         * non reproduite) ou bibliothèque externe (JUnit, Guava).
+         */
         MISSING_SYMBOL,
+        /** Seuls des types du JDK sont introuvables : import oublié (vraie erreur Java). */
+        MISSING_IMPORT,
         /** Erreur de typage ou autre. */
         OTHER
     }

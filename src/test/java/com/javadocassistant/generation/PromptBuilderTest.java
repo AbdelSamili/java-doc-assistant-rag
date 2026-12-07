@@ -49,12 +49,40 @@ class PromptBuilderTest {
         assertThat(system)
                 .contains("\"bestPractice\": the recommendation found in the passages, rephrased, with its reference [n]")
                 .contains("WHY it is better")
-                .contains("Leave it empty ONLY if no passage contains any recommendation")
+                .contains("If no passage states an explicit recommendation, give the usage advice the passages support")
                 .contains("\"Recommendation: yes\"")
                 .contains("Effective Java item")
                 .contains("Clean Code rule")
                 .contains("Google Java Style Guide rule")
                 .doesNotContain("\"principle\"");
+    }
+
+    @Test
+    void refusalRuleCoversUncoveredSubjectsOtherTechnologiesAndMissingContext() {
+        var system = builder.build("q", TestPassages.numbered()).systemPrompt();
+
+        assertThat(system)
+                .contains("When to refuse: set \"status\" to \"REFUSED\", write ONE sentence")
+                .contains("leave every other field empty")
+                .contains("no passage addresses the subject of the question")
+                .contains("do not answer only the Java half of a comparison")
+                .contains("(\"this code\", \"this error\", \"which one\")")
+                .contains("Never use your own knowledge to fill the gap");
+    }
+
+    @Test
+    void answeredRequiresEveryBlockAndSelfContainedCode() {
+        var system = builder.build("q", TestPassages.numbered()).systemPrompt();
+
+        assertThat(system)
+                .contains("With \"status\" \"ANSWERED\", \"explanation\", \"bestPractice\", \"codeExample\"")
+                .contains("compile as is with Java 21")
+                .contains("every import it needs")
+                .contains("declare a minimal stand-in")
+                .contains("only the JDK: no JUnit, Guava, Lombok")
+                .contains("public static void main(String[] args)")
+                .contains("At least one item when \"status\" is \"ANSWERED\"")
+                .doesNotContain("Empty string if the question does not call for code");
     }
 
     @Test

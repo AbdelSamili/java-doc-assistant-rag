@@ -112,6 +112,59 @@ class JavaSnippetCompilerTest {
     }
 
     @Test
+    void publicTypeFollowedByUsageCompilesAsStatements() {
+        var result = COMPILER.compile("""
+                public enum Light {
+                    RED, GREEN;
+                    public Light next() { return this == RED ? GREEN : RED; }
+                }
+
+                // usage
+                Light.RED.next();
+                """);
+
+        assertThat(result.status()).isEqualTo(Status.COMPILED);
+        assertThat(result.wrapping()).isEqualTo(Wrapping.STATEMENTS);
+    }
+
+    @Test
+    void methodUsingAnUndefinedFieldIsAFragmentNotASyntaxError() {
+        // Dans une méthode, « public » est illégal (syntaxe) ; dans une classe, seul le champ manque.
+        var result = COMPILER.compile("""
+                public List<String> labels() {
+                    return storedLabels.isEmpty() ? List.of() : new ArrayList<>(storedLabels);
+                }
+                """);
+
+        assertThat(result.status()).isEqualTo(Status.FAILED);
+        assertThat(result.wrapping()).isEqualTo(Wrapping.MEMBERS);
+        assertThat(result.failure()).isEqualTo(FailureKind.MISSING_SYMBOL);
+    }
+
+    @Test
+    void jdkTypeWithoutItsImportIsAMissingImport() {
+        var result = COMPILER.compile("""
+                class Pause {
+                    void shortPause() {
+                        LockSupport.parkNanos(1_000L);
+                    }
+                }
+                """);
+
+        assertThat(result.failure()).isEqualTo(FailureKind.MISSING_IMPORT);
+    }
+
+    @Test
+    void readsTheMissingNameFromJavacMessages() {
+        assertThat(JavaSnippetCompiler.missingName("cannot find symbol\n  symbol:   class Oven\n  location: class K"))
+                .isEqualTo("Oven");
+        assertThat(JavaSnippetCompiler.missingName("package MethodHandles does not exist")).isEqualTo("MethodHandles");
+        assertThat(JdkTypes.exists("LockSupport")).isTrue();
+        assertThat(JdkTypes.exists("Oven")).isFalse();
+        assertThat(JdkTypes.exists("args")).isFalse();
+    }
+
+    @Test
     void blankCodeIsNoCode() {
         assertThat(COMPILER.compile("  ").status()).isEqualTo(Status.NO_CODE);
         assertThat(COMPILER.compile(null).status()).isEqualTo(Status.NO_CODE);

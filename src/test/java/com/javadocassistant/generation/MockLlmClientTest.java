@@ -2,6 +2,7 @@ package com.javadocassistant.generation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MockLlmClientTest {
@@ -31,12 +32,47 @@ class MockLlmClientTest {
     }
 
     @Test
-    void withoutRecommendationBestPracticeStaysEmpty() {
+    void withoutRecommendationBestPracticeGivesTheUsageAdviceOfThePassages() {
         var request = new PromptBuilder().build("What is a gadget?",
-                NumberedPassage.number(java.util.List.of(TestPassages.devJava())));
+                NumberedPassage.number(List.of(TestPassages.devJava())));
 
         var answer = new AnswerParser().parse(new MockLlmClient().generate(request).text());
 
+        assertThat(answer.status()).isEqualTo(AnswerStatus.ANSWERED);
+        assertThat(answer.bestPractice()).startsWith("Simulated usage advice from Gadgets").contains("[1]");
+    }
+
+    @Test
+    void refusesAQuestionAboutATechnologyThePassagesDoNotMention() {
+        var request = new PromptBuilder().build("How does a Kotlin data class compare with a record?",
+                TestPassages.numbered());
+
+        var answer = new AnswerParser().parse(new MockLlmClient().generate(request).text());
+
+        assertRefusal(answer);
+        assertThat(answer.explanation()).contains("Kotlin");
+    }
+
+    @Test
+    void refusesAQuestionAboutCodeTheUserDidNotInclude() {
+        var request = new PromptBuilder().build("What does this code do?", TestPassages.numbered());
+
+        assertRefusal(new AnswerParser().parse(new MockLlmClient().generate(request).text()));
+    }
+
+    @Test
+    void namedTermsFoundInThePassagesDoNotTriggerARefusal() {
+        // « Widget » est dans le titre du livre, « Java » est toujours accepté.
+        assertThat(MockLlmClient.refusalReason("How do I build a Widget in Java?", TestPassages.numbered()))
+                .isEmpty();
+    }
+
+    private static void assertRefusal(StructuredAnswer answer) {
+        assertThat(answer.status()).isEqualTo(AnswerStatus.REFUSED);
         assertThat(answer.bestPractice()).isEmpty();
+        assertThat(answer.codeExample()).isEmpty();
+        assertThat(answer.pitfalls()).isEmpty();
+        assertThat(answer.caveats()).isEmpty();
+        assertThat(answer.citations()).isEmpty();
     }
 }

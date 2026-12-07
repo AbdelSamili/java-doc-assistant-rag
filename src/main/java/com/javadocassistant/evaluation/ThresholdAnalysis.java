@@ -104,8 +104,9 @@ public final class ThresholdAnalysis {
             return new Point(outcome.id(), outcome.topScore(), outcome.offTopic(), outcome.rank() > 0);
         }
 
+        /** Score du reranker sur les passages que l'application garde (moins l'infini : refusée par le filtre). */
         public static Point reranker(QuestionOutcome outcome) {
-            return new Point(outcome.id(), outcome.topRerankScore(), outcome.offTopic(), outcome.rank() > 0);
+            return new Point(outcome.id(), outcome.keptRerankScore(), outcome.offTopic(), outcome.rank() > 0);
         }
     }
 

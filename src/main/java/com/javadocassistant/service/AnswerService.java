@@ -4,6 +4,7 @@ import com.javadocassistant.generation.AnswerCache;
 import com.javadocassistant.generation.AnswerParser;
 import com.javadocassistant.generation.AnswerStatus;
 import com.javadocassistant.generation.CitationValidator;
+import com.javadocassistant.generation.CompletenessCheck;
 import com.javadocassistant.generation.GenerationException;
 import com.javadocassistant.generation.InvalidAnswerException;
 import com.javadocassistant.generation.LlmClient;
@@ -22,7 +23,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Chaîne complète : question → recherche → (refus sans appel au LLM) → prompt avec passages numérotés →
- * cache → LLM → JSON validé → références vérifiées.
+ * cache → LLM → JSON validé → références vérifiées → ANSWERED incomplet rétrogradé en PARTIAL.
  *
  * <p>JSON invalide : une seule nouvelle tentative, puis {@link GenerationException}. Seules les réponses
  * valides qui ne sont pas des refus vont dans le cache.
@@ -36,6 +37,7 @@ public final class AnswerService {
     static final int MAX_ATTEMPTS_ON_INVALID_JSON = 2;
 
     private static final Logger log = LoggerFactory.getLogger(AnswerService.class);
+    private static final CompletenessCheck COMPLETENESS = new CompletenessCheck();
 
     private final PassageSearch search;
     private final LlmClient llm;
@@ -123,8 +125,13 @@ public final class AnswerService {
         return answer(cleanQuestion, check.answer(), passages, check.removed(), stats);
     }
 
-    private static AssistantAnswer answer(String question, StructuredAnswer answer, List<NumberedPassage> passages,
+    private static AssistantAnswer answer(String question, StructuredAnswer modelAnswer, List<NumberedPassage> passages,
             int removed, GenerationStats stats) {
+        var completeness = COMPLETENESS.check(modelAnswer);
+        if (completeness.downgraded()) {
+            log.warn("Réponse ANSWERED avec bloc(s) vide(s) {} : statut PARTIAL", completeness.emptyBlocks());
+        }
+        var answer = completeness.answer();
         var cited = answer.citations().stream().map(number -> passages.get(number - 1)).toList();
         boolean bestPracticeMissing = answer.bestPractice().isBlank() && Recommendations.anyRecommendation(passages);
         if (bestPracticeMissing) {

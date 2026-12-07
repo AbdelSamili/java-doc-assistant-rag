@@ -4,6 +4,7 @@ import com.javadocassistant.evaluation.AnswerMatcher;
 import com.javadocassistant.evaluation.EvalQuestion;
 import com.javadocassistant.evaluation.answers.AnswerCheck.Refusal;
 import com.javadocassistant.generation.AnswerStatus;
+import com.javadocassistant.generation.CompletenessCheck;
 import com.javadocassistant.generation.NumberedPassage;
 import com.javadocassistant.service.AssistantAnswer;
 import java.util.ArrayList;
@@ -28,7 +29,9 @@ public final class AnswerEvaluator {
                 : result.passages().isEmpty() ? Refusal.SEARCH : Refusal.MODEL;
 
         var missing = new ArrayList<String>();
-        if (status == AnswerStatus.ANSWERED) {
+        boolean downgraded = status == AnswerStatus.PARTIAL && answer.caveats().stream()
+                .anyMatch(caveat -> caveat.startsWith(CompletenessCheck.CAVEAT_PREFIX));
+        if (status == AnswerStatus.ANSWERED || downgraded) {
             addIfBlank(missing, "explanation", answer.explanation());
             addIfBlank(missing, "bestPractice", answer.bestPractice());
             addIfBlank(missing, "codeExample", answer.codeExample());

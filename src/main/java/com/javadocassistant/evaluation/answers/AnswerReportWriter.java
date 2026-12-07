@@ -47,6 +47,8 @@ public final class AnswerReportWriter {
                 .append(row("Faux refus du modèle", m.falseRefusalsByModel(), m.questions()))
                 .append(row("Génération en échec", m.failed(), m.questions()))
                 .append(row("ANSWERED avec les 5 blocs non vides", m.completeAnswers(), m.answered()))
+                .append(row("ANSWERED du modèle avec un bloc vide, passé en PARTIAL", m.downgradedToPartial(),
+                        m.answered() + m.downgradedToPartial()))
                 .append(row("ANSWERED sans bonne pratique", m.bestPracticeEmpty(), m.answered()))
                 .append(row("Recommandation des passages ignorée", m.bestPracticeMissing(), m.withContent()))
                 .append(row("Citations valides (aucune référence inventée)", m.citationsValid(), m.withContent()))

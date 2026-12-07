@@ -4,6 +4,7 @@ import com.javadocassistant.evaluation.answers.CompilationResult.FailureKind;
 import com.javadocassistant.evaluation.answers.CompilationResult.Status;
 import com.javadocassistant.evaluation.answers.CompilationResult.Wrapping;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -26,7 +27,8 @@ import javax.tools.ToolProvider;
  *
  * <p>L'extrait est essayé tel quel s'il déclare un type de premier niveau, puis comme membres d'une classe,
  * puis comme instructions d'une méthode ; la première enveloppe qui compile l'emporte. Si aucune ne compile,
- * l'essai qui a le moins d'erreurs est rapporté. Les lignes {@code import} sont remontées en tête, des imports
+ * l'essai rapporté est celui qui ne contient pas d'erreur de syntaxe (le code est bien formé dans cette
+ * enveloppe), puis celui qui a le moins d'erreurs. Les lignes {@code import} sont remontées en tête, des imports
  * courants sont ajoutés, et le modificateur {@code public} des types de premier niveau est retiré (un exemple
  * montre souvent plusieurs classes publiques comme si elles étaient dans des fichiers séparés).
  */
@@ -45,11 +47,14 @@ public final class JavaSnippetCompiler {
     private static final Pattern PUBLIC_TOP_LEVEL = Pattern.compile(
             "(?m)^((?:@\\w+(?:\\([^)]*\\))?\\s+)*)public\\s+(?=" + TYPE_MODIFIERS + "(?:class|record|interface|enum|@interface)\\s)");
 
+    private static final Pattern SYMBOL = Pattern.compile("symbol:\\s+(?:class|interface|variable)\\s+(\\w+)");
+    private static final Pattern PACKAGE_MISSING = Pattern.compile("package (\\w+) does not exist");
+
     private static final List<String> SYNTAX_CODES = List.of("compiler.err.expected", "compiler.err.illegal.start",
             "compiler.err.premature.eof", "compiler.err.not.stmt", "compiler.err.orphaned", "compiler.err.else.without.if",
             "compiler.err.unclosed", "compiler.err.illegal.char", "compiler.err.invalid.meth.decl");
     private static final List<String> MISSING_SYMBOL_CODES = List.of("compiler.err.cant.resolve",
-            "compiler.err.doesnt.exist", "compiler.err.cant.apply.symbol");
+            "compiler.err.doesnt.exist");
 
     private final JavaCompiler compiler;
     private final String release;
@@ -93,12 +98,14 @@ public final class JavaSnippetCompiler {
             }
             attempts.add(attempt);
         }
-        var best = attempts.stream().min(Comparator.comparingInt(a -> a.errors().size())).orElseThrow();
+        var best = attempts.stream()
+                .min(Comparator.comparing((Attempt a) -> a.errors().stream().anyMatch(JavaSnippetCompiler::isSyntax))
+                        .thenComparingInt(a -> a.errors().size()))
+                .orElseThrow();
         var lines = best.errors().stream()
                 .map(d -> d.getLineNumber() + " : " + d.getCode() + " : " + d.getMessage(Locale.ROOT))
                 .toList();
-        return new CompilationResult(Status.FAILED, best.wrapping(), classify(best.errors().getFirst().getCode()),
-                lines);
+        return new CompilationResult(Status.FAILED, best.wrapping(), classify(best.errors()), lines);
     }
 
     static String stripCodeFence(String text) {
@@ -108,6 +115,39 @@ public final class JavaSnippetCompiler {
         int firstLineEnd = text.indexOf('\n');
         int closing = text.lastIndexOf("```");
         return firstLineEnd < 0 || closing <= firstLineEnd ? "" : text.substring(firstLineEnd + 1, closing).strip();
+    }
+
+    /**
+     * Classe d'échec : syntaxe si une erreur de syntaxe ; import oublié si toutes les erreurs sont des symboles
+     * introuvables qui sont des types du JDK ; symbole non défini si au moins un symbole introuvable n'existe pas
+     * dans le JDK ; sinon d'après le premier message.
+     */
+    static FailureKind classify(List<Diagnostic<?>> errors) {
+        if (errors.stream().anyMatch(JavaSnippetCompiler::isSyntax)) {
+            return FailureKind.SYNTAX;
+        }
+        var missing = errors.stream().filter(d -> classify(d.getCode()) == FailureKind.MISSING_SYMBOL).toList();
+        if (!missing.isEmpty()) {
+            boolean onlyJdk = missing.size() == errors.size() && missing.stream()
+                    .map(d -> missingName(d.getMessage(Locale.ROOT)))
+                    .allMatch(name -> name != null && JdkTypes.exists(name));
+            return onlyJdk ? FailureKind.MISSING_IMPORT : FailureKind.MISSING_SYMBOL;
+        }
+        return classify(errors.getFirst().getCode());
+    }
+
+    /** Nom simple du symbole introuvable d'un message javac (« symbol: class X », « package X does not exist »). */
+    static String missingName(String message) {
+        var symbol = SYMBOL.matcher(message);
+        if (symbol.find()) {
+            return symbol.group(1);
+        }
+        var missingPackage = PACKAGE_MISSING.matcher(message);
+        return missingPackage.find() ? missingPackage.group(1) : null;
+    }
+
+    private static boolean isSyntax(Diagnostic<?> diagnostic) {
+        return classify(diagnostic.getCode()) == FailureKind.SYNTAX;
     }
 
     static FailureKind classify(String code) {
@@ -131,7 +171,11 @@ public final class JavaSnippetCompiler {
         return switch (wrapping) {
             case AS_IS -> PUBLIC_TOP_LEVEL.matcher(body).replaceAll("$1");
             case MEMBERS -> "class " + WRAPPER_CLASS + " {\n" + body + "\n}\n";
-            case STATEMENTS -> "class " + WRAPPER_CLASS + " {\nvoid run() throws Exception {\n" + body + "\n}\n}\n";
+            // Un type local ne peut pas être public : même retrait que pour les types de premier niveau. Méthode
+            // statique : une classe locale sans instance englobante (javac 25 plante sur une classe imbriquée
+            // statique dans une classe locale d'une méthode d'instance, ex. un Builder).
+            case STATEMENTS -> "class " + WRAPPER_CLASS + " {\nstatic void run() throws Exception {\n"
+                    + PUBLIC_TOP_LEVEL.matcher(body).replaceAll("$1") + "\n}\n}\n";
         };
     }
 
@@ -146,12 +190,17 @@ public final class JavaSnippetCompiler {
             var diagnostics = new DiagnosticCollector<JavaFileObject>();
             var options = List.of("--release", release, "-proc:none", "-Xlint:none", "-implicit:none",
                     "-d", output.toString());
-            var task = compiler.getTask(null, null, diagnostics, options, null, List.of(new Source(source)));
-            task.call();
+            var compilerOutput = new StringWriter();
+            var task = compiler.getTask(compilerOutput, null, diagnostics, options, null, List.of(new Source(source)));
+            boolean success = Boolean.TRUE.equals(task.call());
             var errors = diagnostics.getDiagnostics().stream()
                     .filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
                     .<Diagnostic<?>>map(d -> d)
                     .toList();
+            if (!success && errors.isEmpty()) {
+                // javac a échoué sans diagnostic (plantage interne, ex. StackOverflowError) : jamais « compilé ».
+                errors = List.of(new CrashDiagnostic(compilerOutput.toString()));
+            }
             return new Attempt(wrapping, errors);
         } finally {
             deleteQuietly(output);
@@ -167,6 +216,59 @@ public final class JavaSnippetCompiler {
     }
 
     private record Attempt(Wrapping wrapping, List<Diagnostic<?>> errors) {
+    }
+
+    /** Échec de javac sans diagnostic : la première ligne de sa sortie sert de message. */
+    private record CrashDiagnostic(String output) implements Diagnostic<JavaFileObject> {
+
+        static final String CODE = "compiler.crash";
+
+        @Override
+        public Kind getKind() {
+            return Kind.ERROR;
+        }
+
+        @Override
+        public JavaFileObject getSource() {
+            return null;
+        }
+
+        @Override
+        public long getPosition() {
+            return NOPOS;
+        }
+
+        @Override
+        public long getStartPosition() {
+            return NOPOS;
+        }
+
+        @Override
+        public long getEndPosition() {
+            return NOPOS;
+        }
+
+        @Override
+        public long getLineNumber() {
+            return NOPOS;
+        }
+
+        @Override
+        public long getColumnNumber() {
+            return NOPOS;
+        }
+
+        @Override
+        public String getCode() {
+            return CODE;
+        }
+
+        @Override
+        public String getMessage(Locale locale) {
+            var lines = output.strip().lines().filter(line -> line.contains("Error") || line.contains("Exception"))
+                    .findFirst();
+            return "javac a échoué sans diagnostic" + lines.map(line -> " : " + line.strip()).orElse("");
+        }
     }
 
     /** Source en mémoire ; le nom de fichier est libre puisqu'aucun type de premier niveau n'est public. */

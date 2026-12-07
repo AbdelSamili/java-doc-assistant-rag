@@ -20,10 +20,20 @@ public final class RetrievalEvaluator {
 
     private final AnswerMatcher matcher = new AnswerMatcher();
     private final BiFunction<String, Integer, List<SearchResult>> search;
+    private final double appMinCosine;
 
     /** @param search recherche sans seuil : (question, k) → passages triés par score décroissant */
     public RetrievalEvaluator(BiFunction<String, Integer, List<SearchResult>> search) {
+        this(search, 0.0);
+    }
+
+    /**
+     * @param appMinCosine score cosinus minimal de l'application ({@code assistant.retrieval.min-score}) : elle
+     *                     écarte les passages en dessous avant d'appliquer le refus du reranker
+     */
+    public RetrievalEvaluator(BiFunction<String, Integer, List<SearchResult>> search, double appMinCosine) {
         this.search = search;
+        this.appMinCosine = appMinCosine;
     }
 
     /**
@@ -62,7 +72,15 @@ public final class RetrievalEvaluator {
         double topScore = answered.stream().mapToDouble(SearchResult::score).max().orElse(Double.NaN);
         double topRerankScore = answered.stream().filter(SearchResult::hasRerankScore)
                 .mapToDouble(SearchResult::rerankScore).max().orElse(Double.NaN);
+        // L'application écarte d'abord les passages sous son score cosinus minimal, puis refuse si le meilleur
+        // score du reranker des passages restants est sous le seuil : même calcul ici.
+        var kept = answered.stream().filter(result -> result.score() >= appMinCosine).toList();
+        double keptRerankScore = Double.isNaN(topRerankScore) ? Double.NaN
+                : kept.isEmpty() ? Double.NEGATIVE_INFINITY
+                : kept.stream().filter(SearchResult::hasRerankScore).mapToDouble(SearchResult::rerankScore).max()
+                        .orElse(Double.NEGATIVE_INFINITY);
         return new QuestionOutcome(question.id(), question.category(), question.primarySourceType(),
-                question.primarySource(), question.offTopic(), rank, topScore, topRerankScore, firstCorrectScore, top, latencyMillis);
+                question.primarySource(), question.offTopic(), rank, topScore, topRerankScore, keptRerankScore,
+                firstCorrectScore, top, latencyMillis);
     }
 }

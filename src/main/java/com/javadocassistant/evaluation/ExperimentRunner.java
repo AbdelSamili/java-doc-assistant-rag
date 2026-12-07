@@ -105,7 +105,8 @@ class ExperimentRunner implements ApplicationRunner {
 
             var pipeline = pipeline(experiment, paths, model, store);
             log.info("Recherche : {} ({})", pipeline.describe(), store);
-            var result = new RetrievalEvaluator((question, k) -> pipeline.search(question, k, -1.0)).evaluate(dataset);
+            var result = new RetrievalEvaluator((question, k) -> pipeline.search(question, k, -1.0),
+                    properties.retrieval().minScore()).evaluate(dataset);
             var summary = new ExperimentSummary(experiment, statistics, buildTime, Files.size(paths.embeddings()),
                     store.name().toLowerCase(Locale.ROOT), pipeline.describe(), result);
             writeDetails(outputDir.resolve(experiment.name()).resolve("results.json"), summary);

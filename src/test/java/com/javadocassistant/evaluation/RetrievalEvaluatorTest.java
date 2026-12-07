@@ -52,6 +52,25 @@ class RetrievalEvaluatorTest {
     }
 
     @Test
+    void refusalScoreOnlyCountsPassagesTheApplicationKeeps() {
+        // Comme l'application : passages sous le cosinus minimal écartés, puis meilleur score du reranker.
+        var reranked = Map.of(
+                "mixed", List.of(reranked("widgets.pdf", "Item 1", 0.40, 3.0), reranked("widgets.pdf", "Item 2", 0.50, -0.5)),
+                "low", List.of(reranked("widgets.pdf", "Item 3", 0.30, 2.0)));
+        var filtered = new RetrievalEvaluator((question, k) -> reranked.get(question), 0.45);
+        var dataset = new EvalDataset("factice", List.of(
+                new EvalQuestion("t1", "off-topic", "mixed", List.of()),
+                new EvalQuestion("t2", "off-topic", "low", List.of())));
+
+        var outcomes = filtered.evaluate(dataset).outcomes();
+
+        assertThat(outcomes.get(0).topRerankScore()).isEqualTo(3.0);
+        assertThat(outcomes.get(0).keptRerankScore()).isEqualTo(-0.5);
+        assertThat(outcomes.get(1).keptRerankScore()).isEqualTo(Double.NEGATIVE_INFINITY);
+        assertThat(ThresholdAnalysis.Point.reranker(outcomes.get(1)).score()).isLessThan(-100);
+    }
+
+    @Test
     void quantilesInterpolateBetweenSortedValues() {
         double[] sorted = {0.1, 0.2, 0.3, 0.4, 0.5};
         assertThat(ComparisonReportWriter.quantile(sorted, 0.5)).isEqualTo(0.3);
@@ -67,5 +86,10 @@ class RetrievalEvaluatorTest {
         var reference = new SourceReference(source.endsWith(".html") ? "style-guide" : "book", source, "Title",
                 "Chapter", section, null, null, null);
         return new SearchResult(source + "#" + section, score, "texte", reference);
+    }
+
+    private static SearchResult reranked(String source, String section, double cosine, double rerank) {
+        var reference = new SourceReference("book", source, "Title", "Chapter", section, null, null, null);
+        return new SearchResult(source + "#" + section, cosine, "texte", reference, rerank);
     }
 }

@@ -56,7 +56,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
    Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
 5. API REST (`api/`) + service d'orchestration (**fait**, vérifié en réel avec pgvector + mock)
 6. Frontend React + Vite dans `frontend/` (**6a fait** : interface, tests, captures)
-7. Évaluation de bout en bout des réponses (**outillage fait**, mesuré en mock ; run Groq après accord de l'utilisateur)
+7. Évaluation de bout en bout des réponses (**outillage fait**, run Groq complet fait et analysé, prompt v3 ;
+   relance ciblée en attente d'accord)
 
 ## Ingestion (étape 2)
 
@@ -225,21 +226,37 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   `off-ambiguous`). Champ facultatif `acceptedStatuses` (`EvalQuestion`) : défaut ANSWERED/PARTIAL avec réponse,
   REFUSED sans ; `off-java` = REFUSED ou PARTIAL.
 - `evaluation/answers/` : `JavaSnippetCompiler` (`javax.tools`, `--release 21`, en mémoire ; tel quel → membres
-  → instructions, imports courants, `public` retiré des types de premier niveau ; échecs SYNTAX / MISSING_SYMBOL /
-  OTHER), `AnswerEvaluator` → `AnswerCheck` (statut, refus SEARCH/MODEL, 5 blocs, citations, source attendue
+  → instructions dans une méthode **statique**, imports courants, `public` retiré des types de premier niveau et
+  locaux ; si rien ne compile, essai rapporté = sans erreur de syntaxe, puis le moins d'erreurs ; échecs SYNTAX /
+  MISSING_IMPORT (seuls des types du JDK manquent, `JdkTypes`) / MISSING_SYMBOL (fragment ou bibliothèque externe) /
+  OTHER ; plantage de javac sans diagnostic = échec : javac 25 lève `StackOverflowError` sur un Builder statique dans
+  une classe locale d'une méthode d'instance), `AnswerEvaluator` → `AnswerCheck` (statut, refus SEARCH/MODEL, 5 blocs, citations, source attendue
   fournie/citée via `AnswerMatcher`, compilation), `AnswerEvaluation` (`estimate` sans LLM, `execute` avec pause
   après chaque vrai appel d'un client à quota ; `LlmQuotaException` = arrêt, rapport partiel ; `GenerationException`
   = question en échec), `AnswerMetrics`, `AnswerReportWriter`, `EvaluationGridWriter`, `AnswerEvaluationRunner`.
 - Profil `evaluate-answers` : **sans option = estimation seule (aucun appel au LLM)** ; `--execute` lance ;
   `--questions=jbg-01,off-08`. Config `assistant.evaluation.answers` (`pause` = `EVAL_ANSWERS_PAUSE`, 30 s ; grille
-  10 réponses, graine 7, `docs/eval-grid.md`). Cache activé dans ce profil.
+  10 réponses, graine 7, `docs/eval-grid.md`). Cache activé dans ce profil, sauf `EVAL_ANSWERS_CACHE=false`
+  (relance ciblée).
 - Sorties hors dépôt : `data/eval/answers-<date>-<modèle>/{report.md, results.json, answers.md, eval-grid.md}`.
   `answers.md` (texte complet) ne va jamais dans git ; la grille versionnée ne contient que des métadonnées et
   n'est écrite que par un vrai fournisseur (pas le mock) sur un run complet.
-- Constat 2026-12-07 : sur 26 pièges, le seuil −1,0 ne sépare plus (piège le plus fort off-25 à 2,04 dans
-  `experiment`) ; dans l'application, off-14 et off-26 atteignent le LLM ; sg-03 est refusé à tort (−1,35).
-  Seuil non modifié (voir `docs/RESULTS.md`, étape 7).
-- Estimation Groq : 44 appels, ≈ 90 800 tokens d'entrée, ≈ 145 000 tokens en tout (typique), ≈ 26 min.
+- Refus : l'application écarte d'abord les passages de cosinus < `min-score` (0,45), puis refuse si le meilleur
+  reranker des restants < −1,0. `QuestionOutcome.keptRerankScore` (et `ThresholdAnalysis`) reproduit ce calcul dans
+  `experiment` (moins l'infini = tout filtré) ; avant, `experiment` notait aussi les passages filtrés (4 pièges au lieu
+  de 2). Sur 26 pièges : 19 filtrés par le cosinus, 5 par le reranker, off-14 et off-26 atteignent le LLM ; sg-03
+  refusé à tort (−1,35). Proposition non appliquée : seuil −2,0 (sg-03 récupérée, aucun piège de plus).
+- Run Groq 2026-12-07 (prompt v2) : 42/45 au statut attendu, citations et source attendue 42/42, code 22/38
+  (23/38 avec l'évaluateur corrigé : 11 fragments, 2 bibliothèques externes, 2 imports oubliés), 4 ANSWERED à bloc
+  vide (jbg-01, hfdp-04, cc-06, sg-02), off-14 PARTIAL et off-26 ANSWERED. Détail dans `docs/RESULTS.md`.
+- Prompt v3 (`PROMPT_VERSION` 3) : règle de refus explicite (sujet non couvert, autre technologie, contexte non
+  fourni → REFUSED, blocs vides), 4 blocs obligatoires avec ANSWERED, code complet et autonome (imports, doublures
+  des classes des passages, JDK seul, `main`). `generation/CompletenessCheck` (dans `AnswerService`, cache compris) :
+  ANSWERED avec un bloc vide → PARTIAL + remarque « Réponse incomplète : ... ». Le mock refuse « this code » et une
+  technologie à majuscule absente des passages (`MockLlmClient.refusalReason`).
+- Relance ciblée préparée, **pas lancée** (accord de l'utilisateur attendu) : 21 questions, ≈ 51 300 tokens d'entrée,
+  ≈ 65 000 à 77 000 en tout, ≈ 11 min :
+  `set EVAL_ANSWERS_CACHE=false` puis `--execute --questions=jbg-05,hfdp-06,ej-04,ej-05,para-04,cc-01,cc-02,cc-03,cc-05,cc-07,sg-04,sg-05,dj-01,dj-04,dj-05,jbg-01,hfdp-04,cc-06,sg-02,off-14,off-26`.
 
 ## Conventions
 
