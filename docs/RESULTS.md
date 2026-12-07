@@ -474,7 +474,7 @@ plus large (en particulier Java EE, Spring, Hibernate, Maven) pour confirmer le 
 
 **D1-div-rs** : style guide sans fusion, recherche vectorielle MiniLM, au plus 2 passages par section, MMR
 λ = 0,7, score du reranker sur les passages finaux, refus si ce score est sous −1,0. Le classement reste
-celui de D1-div (Hit@1 89 %, MRR 0,919). La latence passe d'environ 80 ms à environ 0,5 s par question,
+celui de D1-div (Hit@1 89 %, MRR 0,919 sur l'index de l'étape 3 ; 91 % et 0,930 sur l'index de l'ingestion v5). La latence passe d'environ 80 ms à environ 0,5 s par question,
 ce qui reste faible devant l'appel au LLM de l'étape 4.
 
 ```yaml
@@ -507,7 +507,11 @@ les pièges Hibernate et Spring Boot ne renvoient plus aucun passage.
 | D1-div-rr | + reranker (reclassement) | 80 % | 91 % | 96 % | 0,859 | 2 369 ms |
 | E-div | comme D1-div, bge-small | 84 % | 91 % | 96 % | 0,890 | 82 ms |
 | E-div-rr | E-div + reranker (reclassement) | 80 % | 93 % | 98 % | 0,874 | 2 652 ms |
-| **Final (D1-div-rs)** | D1-div + score du reranker pour le refus | **89 %** | **96 %** | 96 % | 0,919 | ≈ 0,5 s |
+| **Final (D1-div-rs)** | D1-div + score du reranker pour le refus, index de l'ingestion v5 | **91 %** | **96 %** | **96 %** | **0,930** | ≈ 0,5 s |
+
+Mesure la plus récente pour la ligne finale : index de l'ingestion v5 (4 318 chunks, 2026-12-07) ; avec l'index
+v4, le même réglage donnait Hit@1 89 % et MRR 0,919 (une question de plus au rang 1, non significatif ; voir
+« Ingestion v5 »). Les autres lignes sont mesurées sur les index de l'étape 3.
 
 \* mesuré avant le pool de connexions (environ 35 ms de plus que les autres lignes). A, B, C : mesurés en
 mémoire à l'étape 3a, sans mesure de latence.
