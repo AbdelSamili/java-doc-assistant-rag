@@ -18,7 +18,7 @@ Répondre en français. Environnement Windows : donner les commandes pour cmd.
 ## Stack
 
 Java 21 (`maven.compiler.release=21`, le JDK installé est le 25), Spring Boot 4.1, Maven,
-LangChain4j 1.24, Gemini ou Groq pour la génération, React 19 + Vite 8 + TypeScript 7 pour l'interface.
+LangChain4j 1.24, Groq (défaut) ou Gemini pour la génération, React 19 + Vite 8 + TypeScript 7 pour l'interface.
 
 - Embeddings : `AllMiniLmL6V2QuantizedEmbeddingModel` (ONNX local, 384 dim), choisi par
   `assistant.embedding.model` (`EmbeddingModelKind` ; `bge-small-en-v15` disponible, sa DLL se charge aussi). La DLL ONNX Runtime
@@ -185,8 +185,12 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   passages-recommandations (« Item N: », « G35: », titre à l'impératif, style guide, « Design Principle ») : en-tête
   « Recommendation: yes » dans le prompt, et `AssistantAnswer.bestPracticeMissing` (alerte en console) si le modèle
   les ignore. Le mock suit les mêmes règles.
-- `LLM_PROVIDER` : `config/LlmProvider` + `LlmProviderConverter` (`@ConfigurationPropertiesBinding`) : casse
+- `LLM_PROVIDER` (défaut `groq`) : `config/LlmProvider` + `LlmProviderConverter` (`@ConfigurationPropertiesBinding`) : casse
   indifférente, valeur inconnue = échec au démarrage avec « Valeurs possibles : mock, gemini, groq ».
+- Clé absente : `generation/LlmKeyStartupCheck` (serveur web seulement, `@ConditionalOnWebApplication`, aucun appel
+  réseau) lève `MissingApiKeyException` ; `MissingApiKeyFailureAnalyzer` (`META-INF/spring.factories`) affiche
+  « GROQ_API_KEY manquante : ajoutez-la dans le fichier .env à la racine, puis docker compose up -d ». Même exception à
+  la création du client (profils `ask`, `evaluate-answers`) ; les profils sans LLM (ingest, search...) démarrent sans clé.
 - Gemini : `gemini-3.8-flash` (gratuit au niveau Standard le 2026-12-06, tarifs revus au 01/01/2027, quota gratuit
   ≈ 20 req/jour), `thinking-level: low` (Gemini 3.x refuse `minimal`).
 - Groq : `langchain4j-open-ai`, `baseUrl https://api.groq.com/openai/v1`, `openai/gpt-oss-120b`, `strictJsonSchema(true)`
@@ -271,7 +275,10 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
 - `data/` monté en lecture seule (`./data:/app/data:ro`), jamais copié (`.dockerignore` racine et `frontend/`) ;
   seule écriture : `./data/index` pour l'ingestion. Cache des réponses : volume `answer-cache` (`GENERATION_CACHE_DIR`).
   `SERVER_FORWARD_HEADERS_STRATEGY=native` : la limite /ask par IP lit `X-Forwarded-For` posé par nginx.
-- Clés seulement dans `.env` (`env_file` facultatif) ; `.env.example` liste toutes les variables, `LLM_PROVIDER=mock`.
+- Clés seulement dans `.env` (`env_file` facultatif) ; `.env.example` liste toutes les variables, `LLM_PROVIDER=groq`,
+  `GROQ_API_KEY=` vide. Priorité Compose : variable de la console > `.env` (`set "LLM_PROVIDER="` pour vider) ; vérifié
+  avec `LLM_PROVIDER=mock` en console → backend healthy. Backend `restart: on-failure:3` : sans clé, il s'arrête après
+  3 tentatives (avec `unless-stopped` il bouclait : 36 redémarrages) et `docker compose logs backend` donne le message.
 - Front : `resolveBaseUrl` (`src/api/client.ts`) : VITE_API_URL absente = `http://localhost:8080`, vide = même origine.
   Le script de thème anti-flash est dans `public/theme-init.js` (la CSP interdit les scripts inline).
 - Vérifié le 2026-12-07 : 3 services healthy, question mock ANSWERED et piège REFUSED via http://localhost, aucune
@@ -299,8 +306,10 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   Les tests utilisent de petits documents factices écrits pour l'occasion.
 - **Clés** : uniquement dans `GEMINI_API_KEY` / `GROQ_API_KEY`, jamais dans le code ni dans git.
   Modèles configurables (`GEMINI_MODEL`, `GROQ_MODEL`).
-- **Quotas gratuits très limités** : `LLM_PROVIDER=mock` pour le développement (valeur par défaut),
-  et **aucun test n'appelle Gemini ni Groq** ; demander avant tout appel réel.
+- **Fournisseur par défaut : Groq** (`LLM_PROVIDER=groq` dans `application.yml` et `docker-compose.yml`, depuis le
+  2026-12-07, choix de l'utilisateur). Quota gratuit limité (≈ 200 000 tokens/jour) : pour développer et vérifier
+  sans quota, `set LLM_PROVIDER=mock` ; **aucun test n'appelle Gemini ni Groq** (le profil `test` force le mock et
+  vide les clés) ; **Claude ne lance jamais d'appel réel** et ne lit jamais `.env` (clé de l'utilisateur).
 - `data/` (corpus et index) n'est jamais versionné.
 - Code : Java moderne (records, `var` avec mesure, switch expressions), une responsabilité par classe,
   configuration via `AssistantProperties` (`assistant.*`).
@@ -318,14 +327,14 @@ mvn spring-boot:run -Dspring-boot.run.profiles=ingest
 mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
 mvn spring-boot:run -Dspring-boot.run.profiles=store-check
 docker compose exec db psql -U javadoc -d javadoc
-:: pile complète (mode mock) : interface sur http://localhost
+:: pile complète (Groq : GROQ_API_KEY dans .env ; mode démo : set LLM_PROVIDER=mock) : http://localhost
 docker compose --profile ingest run --rm ingestion
 docker compose up -d --build
 docker compose down
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health
-:: question en console (mock par défaut ; LLM_PROVIDER=gemini ou groq avec la clé dans la session)
+:: question en console (Groq par défaut, clé dans .env ; set LLM_PROVIDER=mock pour le mode démo)
 mvn spring-boot:run -Dspring-boot.run.profiles=ask "-Dspring-boot.run.arguments=How do I use a builder?"
 :: expériences étape 3b (tables PGVector par index)
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D1-div"

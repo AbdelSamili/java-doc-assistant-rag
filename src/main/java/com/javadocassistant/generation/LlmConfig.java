@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
-/** Client LLM choisi par {@code assistant.llm.provider} ({@code LLM_PROVIDER} : mock par défaut, gemini, groq). */
+/** Client LLM choisi par {@code assistant.llm.provider} ({@code LLM_PROVIDER} : groq par défaut, gemini, mock). */
 @Configuration
 class LlmConfig {
 
@@ -34,7 +34,7 @@ class LlmConfig {
     }
 
     static ChatModelLlmClient gemini(AssistantProperties.Gemini settings) {
-        requireKey(settings.hasApiKey(), "gemini", "GEMINI_API_KEY");
+        LlmKeyStartupCheck.require(settings.hasApiKey(), "gemini", "GEMINI_API_KEY");
         var level = GeminiThinkingLevel.valueOf(settings.thinkingLevel().strip().toUpperCase(Locale.ROOT));
         var chatModel = GoogleAiGeminiChatModel.builder()
                 .apiKey(settings.apiKey())
@@ -53,7 +53,7 @@ class LlmConfig {
 
     /** Groq par son adresse compatible OpenAI : structured outputs avec schéma strict. */
     static ChatModelLlmClient groq(AssistantProperties.Groq settings) {
-        requireKey(settings.hasApiKey(), "groq", "GROQ_API_KEY");
+        LlmKeyStartupCheck.require(settings.hasApiKey(), "groq", "GROQ_API_KEY");
         var builder = OpenAiChatModel.builder()
                 .baseUrl(settings.baseUrl())
                 .apiKey(settings.apiKey())
@@ -73,12 +73,5 @@ class LlmConfig {
                 settings.model(), settings.temperature(), effort.isEmpty() ? "par défaut" : effort,
                 settings.maxOutputTokens(), settings.timeout());
         return new ChatModelLlmClient(LlmProvider.GROQ, builder.build(), settings.model());
-    }
-
-    private static void requireKey(boolean present, String provider, String variable) {
-        if (!present) {
-            throw new IllegalStateException("LLM_PROVIDER=" + provider + " mais " + variable + " est vide : définir"
-                    + " la clé (set " + variable + "=...) ou revenir au mock (set LLM_PROVIDER=mock)");
-        }
     }
 }

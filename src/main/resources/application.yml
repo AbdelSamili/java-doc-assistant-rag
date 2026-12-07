@@ -16,7 +16,7 @@ management:
 
 assistant:
   llm:
-    provider: ${LLM_PROVIDER:mock}        # mock (développement, tests), gemini ou groq (casse indifférente)
+    provider: ${LLM_PROVIDER:groq}        # groq (défaut, clé GROQ_API_KEY dans .env), gemini, ou mock (sans clé)
   gemini:
     api-key: ${GEMINI_API_KEY:}           # jamais dans le code ni dans git
     model: ${GEMINI_MODEL:gemini-3.8-flash}  # gratuit au niveau Standard (vérifié le 2026-12-06, tarifs revus au 01/01/2027)

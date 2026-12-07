@@ -21,7 +21,7 @@ explique le concept, donne la bonne pratique recommandée par les sources, un ex
 - **Interface web** (React) : réponse en blocs, coloration du code, panneau des sources avec scores, historique,
   inspecteur de recherche, thème clair et sombre, mobile.
 - **API REST** documentée (OpenAPI, Swagger UI), erreurs au format ProblemDetail, limite de requêtes par IP.
-- **Mode démo** sans clé (`mock`), Groq ou Gemini avec une clé gratuite.
+- **Groq par défaut** (`openai/gpt-oss-120b`, clé gratuite), Gemini en option, et un **mode démo** sans clé (`mock`).
 
 ## Architecture
 
@@ -78,31 +78,43 @@ curl -L -o data\models\ms-marco-MiniLM-L-6-v2\tokenizer.json https://huggingface
 
 Le modèle d'embeddings (all-MiniLM-L6-v2) est inclus dans une dépendance Maven : rien à télécharger.
 
-## Démarrage rapide (Docker, mode démo)
+## Démarrage rapide (Docker)
 
-Prérequis : Docker Desktop, et le corpus ci-dessus dans `data/`.
+Prérequis : Docker Desktop, le corpus ci-dessus dans `data/`, et une clé Groq gratuite créée sur
+https://console.groq.com (niveau gratuit : environ 200 000 tokens par jour, une réponse en consomme 3 000 à 4 000).
 
 ```bat
 copy .env.example .env
+notepad .env
 docker compose --profile ingest run --rm ingestion
 docker compose up -d --build
 start http://localhost
 ```
+
+Dans `.env`, remplir la ligne `GROQ_API_KEY=` avec la clé. Elle n'est lue que depuis ce fichier, à la racine du projet,
+qui n'est pas versionné (`.gitignore`) et jamais copié dans une image (`.dockerignore`).
 
 L'ingestion (une fois, ≈ 1 min) construit `data/index/` ; le backend le charge dans pgvector au premier démarrage.
 Les trois services (`db`, `backend`, `frontend`) passent à *healthy* en une à deux minutes (`docker compose ps`).
 Si le port 80 est pris : `FRONTEND_PORT=8081` dans `.env`, puis http://localhost:8081. Arrêt :
 `docker compose down` (`down -v` efface aussi la base).
 
-**Passer à Groq** : créer une clé gratuite sur https://console.groq.com, puis dans `.env` :
+**Clé manquante** : le backend s'arrête au démarrage (après 3 tentatives) et `docker compose logs backend` affiche
+`GROQ_API_KEY manquante : ajoutez-la dans le fichier .env à la racine, puis docker compose up -d`.
 
-```properties
-LLM_PROVIDER=groq
-GROQ_API_KEY=votre_cle
+**Sans clé, mode démo** (option) : `LLM_PROVIDER=mock` dans `.env`, puis `docker compose up -d`. Les sources sont
+réelles, la réponse est simulée et aucun service externe n'est appelé. **Gemini** : `LLM_PROVIDER=gemini` et
+`GEMINI_API_KEY` dans `.env`.
+
+**Priorité des variables** : avec Docker Compose, une variable définie dans la console cmd (`set LLM_PROVIDER=mock`)
+passe avant celle du fichier `.env`. Si une ancienne valeur reste dans la console, la vider pour revenir à `.env` :
+
+```bat
+set "LLM_PROVIDER="
+docker compose up -d
 ```
 
-et `docker compose up -d` (le backend redémarre avec le nouveau fournisseur). Gemini : `LLM_PROVIDER=gemini` et
-`GEMINI_API_KEY`. Les clés ne vont que dans `.env`, qui n'est pas versionné.
+Même règle avec Maven : une variable de la console passe avant `.env`.
 
 ## Sans Docker (Maven et npm)
 
@@ -118,7 +130,8 @@ mvn spring-boot:run
 cd frontend && npm ci && npm run dev
 ```
 
-Avec la base de Docker (`docker compose up -d db`), garder `ASSISTANT_STORE=pgvector` (défaut).
+Avec la base de Docker (`docker compose up -d db`), garder `ASSISTANT_STORE=pgvector` (défaut). Le fournisseur et
+la clé viennent du même `.env` (ou de la console : `set LLM_PROVIDER=mock` pour le mode démo).
 
 Profils utiles :
 
@@ -141,8 +154,9 @@ mvn clean verify
 cd frontend && npm run test && npm run build
 ```
 
-Aucun test n'a besoin des livres, de l'index ni d'une clé : ils utilisent de petits documents factices et un LLM
-simulé (ou un faux serveur compatible OpenAI). `PgVectorStoreIT` lance un vrai pgvector avec Testcontainers si
+Aucun test n'a besoin des livres, de l'index ni d'une clé, et aucun n'appelle Groq ni Gemini : le profil `test`
+force le mock et vide les clés quelle que soit la valeur par défaut (même avec un `.env` rempli). Les clients sont
+testés avec de petits documents factices et un faux serveur compatible OpenAI. `PgVectorStoreIT` lance un vrai pgvector avec Testcontainers si
 Docker tourne, et est ignoré sinon. La CI (GitHub Actions) lance les mêmes commandes à chaque push.
 
 ## Résultats
@@ -188,8 +202,8 @@ manuelle : [docs/eval-grid.md](docs/eval-grid.md).
   certains passages mélangent deux sujets.
 - **Seuil de refus** choisi sur le jeu d'évaluation : deux pièges (Kotlin, « What does this code do? ») passent la
   recherche et dépendent de la règle de refus du modèle ; une vraie question (sg-03) est refusée à tort.
-- **Quota gratuit de Groq** limité (tokens par minute et par jour) : un cache disque évite de reposer une question
-  déjà traitée ; le mode `mock` sert au développement.
+- **Quota gratuit de Groq** limité (tokens par minute, environ 200 000 par jour) : un cache disque évite de reposer
+  une question déjà traitée ; le mode `mock` reste disponible sans clé.
 
 ## Structure du dépôt
 
@@ -226,4 +240,4 @@ data/           corpus, index, modèles (non versionné)
 | React, Vite, TypeScript | 19.3, 8.4, 7.0 |
 | Vitest, Testing Library | 5, 16 |
 | nginx | 1.27 (image de l'interface) |
-| LLM | Groq `openai/gpt-oss-120b`, Gemini `gemini-3.8-flash`, ou mock |
+| LLM | Groq `openai/gpt-oss-120b` (défaut), Gemini `gemini-3.8-flash`, ou mock |

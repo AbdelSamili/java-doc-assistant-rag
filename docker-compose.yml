@@ -1,13 +1,14 @@
 # JavaDocAssistant : base vectorielle, backend, interface (et ingestion à la demande).
 #
-#   copy .env.example .env                              (une fois ; mode mock par défaut, aucune clé requise)
+#   copy .env.example .env                              (une fois, puis GROQ_API_KEY=... dans .env ; sans clé : LLM_PROVIDER=mock)
 #   docker compose --profile ingest run --rm ingestion  (construit data/index à partir de data/raw)
 #   docker compose up -d --build                        (interface : http://localhost, ou FRONTEND_PORT)
 #   docker compose down                                 (down -v efface aussi la base et le cache)
 #
 # Droits d'auteur : data/ (livres, index, modèles ONNX) n'est jamais copié dans une image (.dockerignore) ; il est
 # monté en lecture seule. Seule exception : l'ingestion écrit l'index qu'elle produit dans data/index.
-# Clés : uniquement dans .env (non versionné), jamais ici.
+# Clés : uniquement dans .env (non versionné), jamais ici. Priorité : une variable définie dans la console (set ...)
+# passe avant .env pour les valeurs ${...} ci-dessous ; pour la vider : set "LLM_PROVIDER=".
 
 x-backend-env: &backend-env
   POSTGRES_HOST: db
@@ -15,7 +16,7 @@ x-backend-env: &backend-env
   POSTGRES_DB: ${POSTGRES_DB:-javadoc}
   POSTGRES_USER: ${POSTGRES_USER:-javadoc}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Définissez POSTGRES_PASSWORD dans .env (voir .env.example)}
-  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  LLM_PROVIDER: ${LLM_PROVIDER:-groq}              # groq par défaut ; mock sans clé
 
 services:
   db:
@@ -59,7 +60,7 @@ services:
       timeout: 5s
       retries: 10
       start_period: 90s                     # chargement de l'index dans pgvector et des modèles ONNX
-    restart: unless-stopped
+    restart: on-failure:3                  # clé manquante : arrêt net, message dans docker compose logs backend
 
   frontend:
     build: ./frontend

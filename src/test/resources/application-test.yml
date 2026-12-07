@@ -1,9 +1,15 @@
-# Profil des tests : index JSON en mémoire, aucun service externe (ni Docker, ni Gemini), aucun modèle
+# Profil des tests : index JSON en mémoire, aucun service externe (ni Docker, ni Groq, ni Gemini), aucun modèle
 # téléchargé (le reranker n'est pas versionné : il est désactivé, donc le refus sur son score aussi).
+# Le mock est forcé quel que soit le défaut (groq), et les clés sont vidées : même si un .env local contient une
+# clé, aucun test ne peut la lire ni appeler un fournisseur.
 assistant:
   store: memory
   llm:
     provider: mock
+  groq:
+    api-key: ""
+  gemini:
+    api-key: ""
   retrieval:
     rerank:
       enabled: false
