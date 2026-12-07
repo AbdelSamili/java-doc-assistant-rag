@@ -58,6 +58,8 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
 6. Frontend React + Vite dans `frontend/` (**6a fait** : interface, tests, captures)
 7. Évaluation de bout en bout des réponses (**outillage fait**, run Groq complet fait et analysé, prompt v3 ;
    relance ciblée en attente d'accord)
+8. Livraison (**fait**) : Docker Compose complet (db, backend, frontend nginx, ingestion à la demande), CI GitHub
+   Actions, contrôles de sécurité du dépôt, README final ; publication GitHub après accord de l'utilisateur
 
 ## Ingestion (étape 2)
 
@@ -196,7 +198,7 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
 
 ## PGVector (étape 2b)
 
-- `docker-compose.yml` (`pgvector/pgvector:pg17`, volume nommé `pgvector-data`), `.env` (non versionné,
+- `docker-compose.yml` : service `db` (`pgvector/pgvector:pg17`, volume nommé `pgvector-data`), `.env` (non versionné,
   copié de `.env.example`) lu par compose **et** par Spring (`spring.config.import: optional:file:.env[.properties]`).
 - `store/` : `PgVectorSchema` (table `java_chunks` créée par nous : une colonne par métadonnée, `chunk_id`,
   index HNSW cosinus, `text_tsv` généré `to_tsvector('english')` + GIN ; table `java_chunks_info`),
@@ -258,6 +260,37 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   ≈ 65 000 à 77 000 en tout, ≈ 11 min :
   `set EVAL_ANSWERS_CACHE=false` puis `--execute --questions=jbg-05,hfdp-06,ej-04,ej-05,para-04,cc-01,cc-02,cc-03,cc-05,cc-07,sg-04,sg-05,dj-01,dj-04,dj-05,jbg-01,hfdp-04,cc-06,sg-02,off-14,off-26`.
 
+## Livraison (étape 8)
+
+- `docker-compose.yml` : `db` (pgvector, `pg_isready`, port 5432 publié pour Maven), `backend` (Dockerfile racine :
+  build Maven puis `eclipse-temurin:21-jre`, glibc requise par ONNX Runtime et les tokenizers DJL, utilisateur `app`
+  uid 10001 avec HOME inscriptible pour `~/.djl.ai`, `curl` pour le healthcheck `/api/v1/health`, start_period 90 s),
+  `frontend` (`frontend/Dockerfile` : build Vite avec `VITE_API_URL` vide, puis nginx 1.27 ; `frontend/nginx.conf` :
+  `/api/` relayé à `backend:8080`, fallback SPA, `/assets/` immuable un an, `index.html` no-cache, CSP sans inline,
+  nosniff, DENY), `ingestion` (profil compose `ingest`, même image, `SPRING_PROFILES_ACTIVE=ingest`).
+- `data/` monté en lecture seule (`./data:/app/data:ro`), jamais copié (`.dockerignore` racine et `frontend/`) ;
+  seule écriture : `./data/index` pour l'ingestion. Cache des réponses : volume `answer-cache` (`GENERATION_CACHE_DIR`).
+  `SERVER_FORWARD_HEADERS_STRATEGY=native` : la limite /ask par IP lit `X-Forwarded-For` posé par nginx.
+- Clés seulement dans `.env` (`env_file` facultatif) ; `.env.example` liste toutes les variables, `LLM_PROVIDER=mock`.
+- Front : `resolveBaseUrl` (`src/api/client.ts`) : VITE_API_URL absente = `http://localhost:8080`, vide = même origine.
+  Le script de thème anti-flash est dans `public/theme-init.js` (la CSP interdit les scripts inline).
+- Vérifié le 2026-12-07 : 3 services healthy, question mock ANSWERED et piège REFUSED via http://localhost, aucune
+  violation CSP dans Chrome, ingestion conteneurisée (index reconnu à jour). Le volume `pgvector-data` est repris
+  (l'ancien conteneur `javadoc-pgvector` est remplacé par le service `db`).
+- Testcontainers 2.0.5 (BOM Spring Boot) avec Docker Desktop 29.8 (API 1.56, minimum 1.40) : détecté par la stratégie
+  npipe (`npipe:////./pipe/docker_engine`, mémorisée dans `~/.testcontainers.properties`), `PgVectorStoreIT` 8/8 ;
+  Docker Desktop arrêté (`docker desktop stop`) : 8 tests ignorés, build vert. Un « Docker non détecté » vient d'un
+  moteur arrêté ou pas encore démarré ; une version de Testcontainers antérieure à 2.0.2 / 1.21.4 échoue aussi avec
+  Docker 29 (API 1.32 refusée). Si Docker tourne mais n'est pas vu : supprimer `~/.testcontainers.properties` ou y
+  mettre `docker.host=npipe:////./pipe/docker_engine`. On ne peut pas simuler l'absence avec `DOCKER_HOST` : la
+  stratégie npipe retombe sur le tube par défaut.
+- CI : `.github/workflows/ci.yml` (temurin 21 + `mvn -B clean verify` ; Node 24 + `npm ci`, `npm run test`,
+  `npm run build`), sans secret ; `ApiEndToEndTest` et `CrossEncoderSmokeTest` s'ignorent sans `data/`.
+- Contrôles de publication (2026-12-07) : aucune clé dans l'historique (seulement `votre_cle`), seuls des
+  `.env.example` versionnés, aucun fichier de `data/`, PDF, ONNX, `node_modules/` ni `dist/` dans un commit ; aucune
+  séquence de 8 mots d'un livre dans les fichiers versionnés hors titres d'Items et de chapitres ; « Claude » n'apparaît
+  dans les messages de commit que comme nom du fichier `CLAUDE.md`.
+
 ## Conventions
 
 - **Commits** : aucune mention de Claude, ni ligne `Co-Authored-By`, ni ligne `Claude-Session`,
@@ -280,11 +313,15 @@ mvn clean verify
 
 :: application, ingestion, recherche : Docker requis
 copy .env.example .env
-docker compose up -d
+docker compose up -d db
 mvn spring-boot:run -Dspring-boot.run.profiles=ingest
 mvn spring-boot:run -Dspring-boot.run.profiles=search "-Dspring-boot.run.arguments=How do I use a builder --k=5"
 mvn spring-boot:run -Dspring-boot.run.profiles=store-check
-docker compose exec pgvector psql -U javadoc -d javadoc
+docker compose exec db psql -U javadoc -d javadoc
+:: pile complète (mode mock) : interface sur http://localhost
+docker compose --profile ingest run --rm ingestion
+docker compose up -d --build
+docker compose down
 set LLM_PROVIDER=mock
 mvn spring-boot:run
 curl http://localhost:8080/actuator/health

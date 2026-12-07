@@ -173,7 +173,7 @@ sujet), top 10 sans seuil. Chaque ligne ajoute une amélioration à la précéde
 Reproduire (Docker requis) :
 
 ```bat
-docker compose up -d
+docker compose up -d db
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D3-l05,D3-s1,D1-div"
 ```
 
