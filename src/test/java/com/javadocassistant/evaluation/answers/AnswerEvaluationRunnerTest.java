@@ -3,6 +3,7 @@ package com.javadocassistant.evaluation.answers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.javadocassistant.config.LlmProvider;
 import com.javadocassistant.evaluation.EvalQuestion;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,5 +35,13 @@ class AnswerEvaluationRunnerTest {
         var args = new DefaultApplicationArguments("--questions=a,zz");
 
         assertThatThrownBy(() -> AnswerEvaluationRunner.select(QUESTIONS, args)).hasMessageContaining("zz");
+    }
+
+    @Test
+    void onlyACompleteFullRunOfARealProviderReplacesTheVersionedGrid() {
+        assertThat(AnswerEvaluationRunner.replacesVersionedGrid(LlmProvider.GROQ, true, true)).isTrue();
+        assertThat(AnswerEvaluationRunner.replacesVersionedGrid(LlmProvider.GROQ, true, false)).isFalse();
+        assertThat(AnswerEvaluationRunner.replacesVersionedGrid(LlmProvider.GROQ, false, true)).isFalse();
+        assertThat(AnswerEvaluationRunner.replacesVersionedGrid(LlmProvider.MOCK, true, true)).isFalse();
     }
 }

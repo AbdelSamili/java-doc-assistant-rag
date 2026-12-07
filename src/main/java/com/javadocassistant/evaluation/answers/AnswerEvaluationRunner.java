@@ -85,24 +85,29 @@ class AnswerEvaluationRunner implements ApplicationRunner {
         var directory = Path.of(properties.evaluation().outputDir(),
                 "answers-" + LocalDateTime.now().format(RUN_NAME) + "-" + safe(llm.model()));
         new AnswerReportWriter().write(directory, llm.model(), run);
-        writeGrid(run, directory, settings);
+        writeGrid(run, directory, settings, questions.size() == dataset.questions().size());
         System.out.println(new AnswerReportWriter().report(llm.model(), run, AnswerMetrics.of(run.checks()))
                 .lines().takeWhile(line -> !line.startsWith("## Par question")).collect(Collectors.joining("\n")));
         System.out.println("Résultats : " + directory.toAbsolutePath());
     }
 
-    private void writeGrid(AnswerEvaluation.Run run, Path directory, AssistantProperties.Answers settings)
-            throws IOException {
+    private void writeGrid(AnswerEvaluation.Run run, Path directory, AssistantProperties.Answers settings,
+            boolean fullRun) throws IOException {
         var gridWriter = new EvaluationGridWriter();
         var picked = gridWriter.pick(run.checks(), settings.gridSize(), settings.gridSeed());
         var answersFile = directory.resolve(AnswerReportWriter.ANSWERS_FILE).toString().replace('\\', '/');
         var content = gridWriter.grid(llm.model(), answersFile, picked, settings.gridSeed());
         gridWriter.write(directory.resolve("eval-grid.md"), content);
-        // La grille versionnée n'est remplacée que par un vrai fournisseur (en mock, les réponses sont simulées).
-        if (properties.llm().provider() != LlmProvider.MOCK && run.interruption() == null) {
+        // La grille versionnée n'est remplacée que par un run complet d'un vrai fournisseur : ni en mock (réponses
+        // simulées), ni après un arrêt (quota), ni pour une relance ciblée (--questions : tirage biaisé).
+        if (replacesVersionedGrid(properties.llm().provider(), run.interruption() == null, fullRun)) {
             gridWriter.write(Path.of(settings.gridPath()), content);
             log.info("Grille d'évaluation manuelle : {}", settings.gridPath());
         }
+    }
+
+    static boolean replacesVersionedGrid(LlmProvider provider, boolean completed, boolean fullRun) {
+        return provider != LlmProvider.MOCK && completed && fullRun;
     }
 
     static List<EvalQuestion> select(List<EvalQuestion> questions, ApplicationArguments args) {

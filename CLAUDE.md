@@ -246,7 +246,7 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   (relance ciblée).
 - Sorties hors dépôt : `data/eval/answers-<date>-<modèle>/{report.md, results.json, answers.md, eval-grid.md}`.
   `answers.md` (texte complet) ne va jamais dans git ; la grille versionnée ne contient que des métadonnées et
-  n'est écrite que par un vrai fournisseur (pas le mock) sur un run complet.
+  n'est écrite que par un vrai fournisseur (pas le mock) sur un run complet, sans `--questions` (`AnswerEvaluationRunner.replacesVersionedGrid` ; la relance ciblée du 2026-12-07 l'avait écrasée : restaurée).
 - Refus : l'application écarte d'abord les passages de cosinus < `min-score` (0,45), puis refuse si le meilleur
   reranker des restants < −2,0 (défaut depuis le 2026-12-07, avant −1,0). `QuestionOutcome.keptRerankScore` (et `ThresholdAnalysis`) reproduit ce calcul dans
   `experiment` (moins l'infini = tout filtré) ; avant, `experiment` notait aussi les passages filtrés (4 pièges au lieu
