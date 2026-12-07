@@ -290,6 +290,11 @@ mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arg
   (tsc) ; `npm run build`. Captures : `npm run screenshots` (`scripts/cdp.mjs` pilote Chrome sans interface par
   le protocole DevTools, sans dépendance ; backend mock + `npm run dev` lancés). Chaque capture avec réponse
   consomme une requête `/ask` : 6 réponses + les 10/min de la limite → attendre une minute entre deux lancements.
+- Retouche visuelle (2026-12-07, MASTER.md à jour) : marque « JD » en touche `<kbd>`, accueil sans panneau des
+  sources et centré verticalement (≥ 768 px), fournisseur absent du résumé de santé en mock, bouton d'envoi désactivé
+  neutre, polices en sous-ensemble latin. Captures de revue de tous les états (accueil, réponse, PARTIAL simulé dans le
+  navigateur, REFUSED, erreur simulée, 375 px) : `node scripts/review-screenshots.mjs <dossier>` → `docs/screenshots/<dossier>/`
+  (8 requêtes `/ask`) ; `before/` et `after/` versionnés.
 - Pièges : `SearchInspector` charge `/search` dans un effet qui ne dépend pas de son propre état de chargement
   (sinon le nettoyage annule la requête) ; les éléments `visually-hidden` doivent être dans un conteneur
   positionné (sinon débordement vertical de la page) ; vitest a `css: false` (un import `?raw` de CSS est vide :

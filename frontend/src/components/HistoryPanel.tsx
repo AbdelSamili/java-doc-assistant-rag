@@ -33,32 +33,34 @@ export function HistoryPanel({ turns, activeTurnId, onSelect, onNewQuestion }: H
       <div className="panel-head">
         <h2 className="panel-head__title">Historique</h2>
       </div>
-      <button type="button" className="btn btn--secondary btn--block" onClick={onNewQuestion}>
-        <Plus {...ICON_SM} />
-        Nouvelle question
-      </button>
       {turns.length === 0 ? (
-        <p className="history__empty">Vos questions de la session apparaîtront ici.</p>
+        <p className="history__empty">Aucune question pour l'instant</p>
       ) : (
-        <ol className="history__list">
-          {[...turns].reverse().map((turn) => {
-            const status = statusLabel(turn);
-            const active = turn.id === activeTurnId;
-            return (
-              <li key={turn.id}>
-                <button
-                  type="button"
-                  className={`history__item ${active ? 'is-active' : ''}`}
-                  onClick={() => onSelect(turn.id)}
-                  aria-current={active ? 'true' : undefined}
-                >
-                  <span className="history__question">{turn.question}</span>
-                  <span className={`history__status tone-${status.tone}`}>{status.text}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <>
+          <button type="button" className="btn btn--secondary btn--block" onClick={onNewQuestion}>
+            <Plus {...ICON_SM} />
+            Nouvelle question
+          </button>
+          <ol className="history__list">
+            {[...turns].reverse().map((turn) => {
+              const status = statusLabel(turn);
+              const active = turn.id === activeTurnId;
+              return (
+                <li key={turn.id}>
+                  <button
+                    type="button"
+                    className={`history__item ${active ? 'is-active' : ''}`}
+                    onClick={() => onSelect(turn.id)}
+                    aria-current={active ? 'true' : undefined}
+                  >
+                    <span className="history__question">{turn.question}</span>
+                    <span className={`history__status tone-${status.tone}`}>{status.text}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </>
       )}
     </nav>
   );

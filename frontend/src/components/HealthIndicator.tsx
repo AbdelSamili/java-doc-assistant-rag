@@ -37,6 +37,8 @@ export function HealthIndicator({ state }: { state: HealthState }) {
   const { health } = state;
   const up = health.status === 'UP';
   // Fournisseur réel renvoyé par /health ; le modèle seulement s'il diffère (en mock, les deux valent « mock »).
+  // En mock, le badge « Mode démo » de l'en-tête le dit déjà : le résumé ne le répète pas (il reste dans le détail).
+  const isMock = health.llm.provider === 'mock';
   const llm = health.llm.model === health.llm.provider ? health.llm.provider : `${health.llm.provider} · ${health.llm.model}`;
   return (
     <details className="health">
@@ -46,7 +48,7 @@ export function HealthIndicator({ state }: { state: HealthState }) {
         <span className="health__inline">
           <span>{health.store}</span>
           {health.chunkCount !== null && <span>{formatInteger(health.chunkCount)} passages</span>}
-          <span className="mono">{llm}</span>
+          {!isMock && <span className="mono">{llm}</span>}
         </span>
         <ChevronDown {...ICON_SM} className="health__chevron" />
       </summary>

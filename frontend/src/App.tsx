@@ -91,6 +91,9 @@ export function App() {
     }
   };
 
+  // Accueil : pas encore de question, le panneau des sources est replié et l'accueil est centré.
+  const idle = turns.length === 0;
+
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
   const closeSources = useCallback(() => setSourcesOpen(false), []);
 
@@ -113,7 +116,7 @@ export function App() {
         onOpenHistory={isWide ? undefined : () => setHistoryOpen(true)}
         historyCount={turns.length}
       />
-      <div className="layout">
+      <div className={`layout ${idle ? 'is-idle' : ''}`}>
         {isWide && <aside className="layout__history">{history}</aside>}
         <main className="layout__main">
           <div className="conversation">
@@ -165,7 +168,7 @@ export function App() {
             />
           </div>
         </main>
-        {isTablet && (
+        {isTablet && !idle && (
           <aside className="layout__sources" aria-label="Sources de la réponse">
             {sources()}
           </aside>

@@ -21,7 +21,8 @@ accent vert) ne convient pas à un outil de lecture dense.
   Je retiens une base ardoise neutre et **un seul accent bleu**, sans accent vert : le vert reste réservé au succès
   (copie réussie, santé).
 - Polices « Developer Mono » : **IBM Plex Sans** pour l'interface, **JetBrains Mono** pour le code et les chiffres
-  techniques. Polices auto-hébergées avec `@fontsource` (pas de Google Fonts au chargement), `font-display: swap`.
+  techniques. Polices auto-hébergées avec `@fontsource` (pas de Google Fonts au chargement), `font-display: swap`,
+  sous-ensemble **latin** seulement (`@fontsource/<police>/latin-<graisse>.css` : couvre le français).
 - Styles « Dark Mode OLED » et « Cyberpunk » écartés (lueurs, néons). Style retenu : **plat, centré sur le
   contenu, à la manière des docs techniques** : surfaces séparées par des filets de 1 px et non par des ombres, une
   seule élévation (pour le panneau mobile), pas de dégradé, pas d'effet de lueur, pas d'emoji, des cartes seulement
@@ -93,7 +94,8 @@ Chaque paire texte/fond est vérifiée à 4,5:1 (AA), par un petit test Vitest q
 - `aria-live="polite"` pour les étapes du chargement et l'arrivée d'une réponse ; `role="alert"` pour les erreurs.
 - Champ avec libellé visible (masqué visuellement seulement s'il est redondant), aide sous le champ
   (« Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne »), compteur relié par `aria-describedby`.
-- Bouton désactivé = `disabled` + opacité 0,45 + curseur interdit.
+- Bouton désactivé = `disabled` + opacité 0,45 + curseur interdit ; le bouton principal désactivé passe en neutre
+  (`--bg-muted`, `--text-muted`, filet `--border`, opacité 1) : un accent délavé ressemble à un bouton cassé.
 - Chaque erreur dit la cause et l'action (réessayer, attendre N s, `docker compose up -d`).
 - Squelette au-delà de 300 ms ; pas de saut de mise en page (place réservée).
 - Pas de défilement horizontal à 375 px (le code défile dans son propre bloc).
@@ -101,7 +103,7 @@ Chaque paire texte/fond est vérifiée à 4,5:1 (AA), par un petit test Vitest q
 ## Maquette (≥ 1280 px)
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────┐
-│ ▣ JavaDocAssistant      ● API · pgvector · 4 318 chunks · groq/gpt-oss-120b   [MOCK]  ◐ Thème │
+│ [JD] JavaDoc Assistant  ● API · pgvector · 4 318 chunks · groq/gpt-oss-120b   [MOCK]  ◐ Thème │
 ├──────────────┬────────────────────────────────────────────────────┬──────────────────────────┤
 │ Historique   │  How do I use a builder?                    09:41  │ Sources (3)              │
 │ ───────────  │  ─────────────────────────────────────────────────  │ ───────────────────────  │
@@ -131,9 +133,18 @@ Chaque paire texte/fond est vérifiée à 4,5:1 (AA), par un petit test Vitest q
 - **< 768 px** : une colonne : en-tête compact (indicateur de santé réduit à une pastille + libellé, détail au
   clic), conversation, saisie collée en bas ; les sources s'ouvrent dans un panneau en bas d'écran (bouton
   « Sources (3) » sous chaque réponse ; un clic sur [n] ouvre le panneau sur la source) ; historique dans un tiroir.
+- **Marque** : « JD » dessiné comme une touche `<kbd>` (filet `--border-strong`, bas de 2 px, JetBrains Mono 12 px),
+  puis « JavaDoc » (600) et « Assistant » (500, `--text-muted`) ; sous 420 px, la touche seule. Pas d'aplat d'accent.
+- **Indicateur de santé** : en mock, le résumé n'affiche pas le fournisseur (le badge « Mode démo » le dit déjà) ;
+  le détail au clic le donne toujours.
 - **État vide** : titre « Posez une question sur Java », une phrase (« Réponses tirées de livres de référence, du
   Google Java Style Guide et de dev.java, avec la bonne pratique, un exemple et les sources citées »), puis 5
   suggestions en liste (pas en cartes), chacune avec son type : Concept · Design pattern · Effective Java · Clean
   Code · Style guide.
+  Tant qu'aucune question n'est posée : pas de panneau des sources ; l'historique reste en place (≥ 1280 px), sur
+  `--bg`, avec une seule ligne discrète « Aucune question pour l'instant » (le bouton « Nouvelle question » apparaît
+  avec la première question). À partir de 768 px, l'accueil et le champ forment un bloc centré verticalement (centré
+  dans la fenêtre à ≥ 1280 px) ; sous 768 px, le champ reste collé en bas. La première question fait passer à la mise
+  en page conversation (trois zones).
 - Les blocs de réponse sont des sections titrées (h3) séparées par l'espacement ; seule la « Bonne pratique » a
   un filet d'accent à gauche ; le code est le seul bloc encadré.

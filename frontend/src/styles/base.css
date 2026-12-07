@@ -163,6 +163,14 @@ button {
   background: var(--accent-hover);
 }
 
+/* Désactivé : neutre et net (un accent délavé ressemble à un bouton cassé). */
+.btn--primary:disabled {
+  border-color: var(--border);
+  background: var(--bg-muted);
+  color: var(--text-muted);
+  opacity: 1;
+}
+
 .btn--secondary {
   border-color: var(--border);
   background: var(--bg);

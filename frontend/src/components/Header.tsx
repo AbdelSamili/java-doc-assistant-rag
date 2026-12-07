@@ -27,11 +27,12 @@ export function Header({ health, theme, onCycleTheme, onOpenHistory, historyCoun
         </button>
       )}
       <a className="brand" href="/" aria-label="JavaDocAssistant, accueil">
-        <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="6" />
-          <path d="M11 9v10a4 4 0 0 1-4 4M17 9h8M21 9v14" />
-        </svg>
-        <span className="brand__name">JavaDocAssistant</span>
+        <span className="brand__mark" aria-hidden="true">
+          JD
+        </span>
+        <span className="brand__name" aria-hidden="true">
+          JavaDoc<span className="brand__suffix">Assistant</span>
+        </span>
       </a>
       <div className="header__status">
         <HealthIndicator state={health} />

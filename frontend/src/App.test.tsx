@@ -51,9 +51,11 @@ describe('état vide et en-tête', () => {
 
     expect(await screen.findByText('Mode démo')).toBeInTheDocument();
     expect(screen.getByText('4 318 passages')).toBeInTheDocument();
-    const summary = screen.getByText('API en ligne').closest('summary')!;
-    expect(summary).toHaveTextContent('mock');
-    expect(summary).not.toHaveTextContent('groq');
+    // Le badge dit déjà « mock » : le résumé ne le répète pas, le détail donne le fournisseur réel.
+    const details = screen.getByText('API en ligne').closest('details')!;
+    expect(details.querySelector('summary')).not.toHaveTextContent('mock');
+    expect(details).toHaveTextContent('Fournisseur LLMmock');
+    expect(details).not.toHaveTextContent('groq');
   });
 
   it('with Groq shows provider and model, without the demo badge', async () => {
