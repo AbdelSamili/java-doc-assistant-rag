@@ -1,0 +1,45 @@
+# Intégration continue : tests du backend (Java 21) et du frontend.
+# Sans les livres ni l'index (data/ n'est pas versionné : les tests utilisent des documents factices),
+# sans aucune clé et sans appel à un LLM (LLM_PROVIDER=mock ; le profil de test force aussi le mock).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (mvn clean verify)
+    runs-on: ubuntu-latest
+    env:
+      LLM_PROVIDER: mock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Docker est disponible sur ubuntu-latest : PgVectorStoreIT (Testcontainers) tourne aussi.
+      - run: mvn -B clean verify
+
+  frontend:
+    name: Frontend (tests et build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run test
+      - run: npm run build
