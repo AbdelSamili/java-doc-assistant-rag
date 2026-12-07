@@ -332,12 +332,28 @@ public record AssistantProperties(
      * @param dataset   jeu de questions versionné
      * @param outputDir dossier des résultats (non versionné)
      * @param store     stockage interrogé par le profil experiment (pgvector : une table par index)
+     * @param answers   évaluation des réponses générées (profil evaluate-answers, étape 7)
      */
-    public record Evaluation(@NotBlank String dataset, @NotBlank String outputDir, StoreKind store) {
+    public record Evaluation(@NotBlank String dataset, @NotBlank String outputDir, StoreKind store,
+                             @Valid Answers answers) {
 
         public Evaluation {
             store = store == null ? StoreKind.MEMORY : store;
+            answers = answers == null ? Answers.DEFAULT : answers;
         }
+    }
+
+    /**
+     * Évaluation de bout en bout des réponses (profil {@code evaluate-answers}).
+     *
+     * @param pause    attente entre deux appels réels au LLM (limite de requêtes et de tokens par minute)
+     * @param gridSize réponses tirées au hasard pour la grille d'évaluation manuelle
+     * @param gridSeed graine du tirage (grille reproductible)
+     * @param gridPath grille écrite pour un vrai fournisseur (en mock : dans le dossier du run seulement)
+     */
+    public record Answers(@NotNull Duration pause, @Positive int gridSize, long gridSeed, @NotBlank String gridPath) {
+
+        public static final Answers DEFAULT = new Answers(Duration.ofSeconds(30), 10, 7L, "docs/eval-grid.md");
     }
 
     /**

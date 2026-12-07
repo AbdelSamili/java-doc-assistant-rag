@@ -91,6 +91,11 @@ assistant:
     dataset: eval/questions.json
     output-dir: data/eval
     store: memory                                 # stockage interrogé par le profil experiment (pgvector ou memory)
+    answers:                                      # profil evaluate-answers (étape 7)
+      pause: ${EVAL_ANSWERS_PAUSE:30s}            # entre deux appels réels au LLM (quota par minute)
+      grid-size: 10                               # réponses tirées au hasard pour la grille manuelle
+      grid-seed: 7
+      grid-path: docs/eval-grid.md
   ingestion:
     chunk-min-words: ${CHUNK_MIN_WORDS:120}   # réglage D, voir docs/RESULTS.md
     chunk-max-words: ${CHUNK_MAX_WORDS:190}

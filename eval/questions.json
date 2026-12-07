@@ -1,5 +1,5 @@
 {
-  "description": "Jeu d'évaluation de la recherche. Réponses attendues sous forme de références (source + chapitre ou section, pages imprimées pour les livres), jamais d'identifiant de chunk ni de texte des sources. source = nom du fichier, ou préfixe d'URL pour dev.java.",
+  "description": "Jeu d'évaluation de la recherche et des réponses (étape 7). acceptedStatuses (facultatif) : statuts de réponse acceptés ; par défaut ANSWERED ou PARTIAL avec réponse attendue, REFUSED sans. Réponses attendues sous forme de références (source + chapitre ou section, pages imprimées pour les livres), jamais d'identifiant de chunk ni de texte des sources. source = nom du fichier, ou préfixe d'URL pour dev.java.",
   "questions": [
     {
       "id": "jbg-01", "category": "basics",
@@ -338,6 +338,25 @@
     { "id": "off-04", "category": "off-topic", "question": "How do I write a window function in PostgreSQL?", "expected": [] },
     { "id": "off-05", "category": "off-topic", "question": "What is the capital of Australia?", "expected": [] },
     { "id": "off-06", "category": "off-topic", "question": "How do I configure a datasource in Spring Boot?", "expected": [] },
-    { "id": "off-07", "category": "off-topic", "question": "How do I fix a LazyInitializationException in Hibernate?", "expected": [] }
+    { "id": "off-07", "category": "off-topic", "question": "How do I fix a LazyInitializationException in Hibernate?", "expected": [] },
+    { "id": "off-08", "category": "off-topic", "question": "How do I make a good espresso with a home machine?", "expected": [] },
+    { "id": "off-09", "category": "off-topic", "question": "How do I center a div horizontally and vertically with CSS?", "expected": [] },
+    { "id": "off-10", "category": "off-topic", "question": "Which country won the 2018 FIFA World Cup?", "expected": [] },
+    { "id": "off-11", "category": "off-framework", "question": "What does REQUIRES_NEW propagation mean for Spring's @Transactional annotation?", "expected": [] },
+    { "id": "off-12", "category": "off-framework", "question": "How do I validate a JWT in a Spring Security filter chain?", "expected": [] },
+    { "id": "off-13", "category": "off-framework", "question": "How do I avoid the N+1 select problem with Hibernate fetch joins?", "expected": [] },
+    { "id": "off-14", "category": "off-framework", "question": "What is the difference between a Kotlin data class and a Java record?", "expected": [] },
+    { "id": "off-15", "category": "off-framework", "question": "How do I launch a Kotlin coroutine with runBlocking?", "expected": [] },
+    { "id": "off-16", "category": "off-framework", "question": "How do I mock a static method with Mockito?", "expected": [] },
+    { "id": "off-17", "category": "off-framework", "question": "How does Lombok's @Builder annotation generate a builder class?", "expected": [] },
+    { "id": "off-18", "category": "off-framework", "question": "How do I configure a multi-project build in Gradle?", "expected": [] },
+    { "id": "off-19", "category": "off-framework", "question": "How do I build a Quarkus native image with GraalVM?", "expected": [] },
+    { "id": "off-20", "category": "off-java", "question": "How do I deconstruct a record with a record pattern in a switch expression?", "acceptedStatuses": ["REFUSED", "PARTIAL"], "expected": [] },
+    { "id": "off-21", "category": "off-java", "question": "How do I start JShell and define a method in it?", "acceptedStatuses": ["REFUSED", "PARTIAL"], "expected": [] },
+    { "id": "off-22", "category": "off-java", "question": "Which JVM flags tune the G1 garbage collector pause times?", "acceptedStatuses": ["REFUSED", "PARTIAL"], "expected": [] },
+    { "id": "off-23", "category": "off-java", "question": "How do I call a C function with the Foreign Function and Memory API?", "acceptedStatuses": ["REFUSED", "PARTIAL"], "expected": [] },
+    { "id": "off-24", "category": "off-ambiguous", "question": "Which one is better?", "expected": [] },
+    { "id": "off-25", "category": "off-ambiguous", "question": "How do I fix this error?", "expected": [] },
+    { "id": "off-26", "category": "off-ambiguous", "question": "What does this code do?", "expected": [] }
   ]
 }

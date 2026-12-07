@@ -56,7 +56,7 @@ Les signets donnent les chapitres, utiles pour citer « livre + chapitre + page 
    Gemini/Groq à faire par l'utilisateur dans sa propre console, résultats à reporter dans `docs/RESULTS.md`)
 5. API REST (`api/`) + service d'orchestration (**fait**, vérifié en réel avec pgvector + mock)
 6. Frontend React + Vite dans `frontend/` (**6a fait** : interface, tests, captures)
-7. Évaluation : jeu de questions, qualité des sources citées
+7. Évaluation de bout en bout des réponses (**outillage fait**, mesuré en mock ; run Groq après accord de l'utilisateur)
 
 ## Ingestion (étape 2)
 
@@ -219,6 +219,28 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   `PgVectorUnavailableException` + `PgVectorUnavailableFailureAnalyzer` (déclaré dans `META-INF/spring.factories`)
   affichent « APPLICATION FAILED TO START » avec l'action (`docker compose up -d`, `.env`, ou `ASSISTANT_STORE=memory`).
 
+## Évaluation des réponses (étape 7)
+
+- `eval/questions.json` : 71 questions (45 avec réponse, **26 pièges** : `off-topic`, `off-framework`, `off-java`,
+  `off-ambiguous`). Champ facultatif `acceptedStatuses` (`EvalQuestion`) : défaut ANSWERED/PARTIAL avec réponse,
+  REFUSED sans ; `off-java` = REFUSED ou PARTIAL.
+- `evaluation/answers/` : `JavaSnippetCompiler` (`javax.tools`, `--release 21`, en mémoire ; tel quel → membres
+  → instructions, imports courants, `public` retiré des types de premier niveau ; échecs SYNTAX / MISSING_SYMBOL /
+  OTHER), `AnswerEvaluator` → `AnswerCheck` (statut, refus SEARCH/MODEL, 5 blocs, citations, source attendue
+  fournie/citée via `AnswerMatcher`, compilation), `AnswerEvaluation` (`estimate` sans LLM, `execute` avec pause
+  après chaque vrai appel d'un client à quota ; `LlmQuotaException` = arrêt, rapport partiel ; `GenerationException`
+  = question en échec), `AnswerMetrics`, `AnswerReportWriter`, `EvaluationGridWriter`, `AnswerEvaluationRunner`.
+- Profil `evaluate-answers` : **sans option = estimation seule (aucun appel au LLM)** ; `--execute` lance ;
+  `--questions=jbg-01,off-08`. Config `assistant.evaluation.answers` (`pause` = `EVAL_ANSWERS_PAUSE`, 30 s ; grille
+  10 réponses, graine 7, `docs/eval-grid.md`). Cache activé dans ce profil.
+- Sorties hors dépôt : `data/eval/answers-<date>-<modèle>/{report.md, results.json, answers.md, eval-grid.md}`.
+  `answers.md` (texte complet) ne va jamais dans git ; la grille versionnée ne contient que des métadonnées et
+  n'est écrite que par un vrai fournisseur (pas le mock) sur un run complet.
+- Constat 2026-12-07 : sur 26 pièges, le seuil −1,0 ne sépare plus (piège le plus fort off-25 à 2,04 dans
+  `experiment`) ; dans l'application, off-14 et off-26 atteignent le LLM ; sg-03 est refusé à tort (−1,35).
+  Seuil non modifié (voir `docs/RESULTS.md`, étape 7).
+- Estimation Groq : 44 appels, ≈ 90 800 tokens d'entrée, ≈ 145 000 tokens en tout (typique), ≈ 26 min.
+
 ## Conventions
 
 - **Commits** : aucune mention de Claude, ni ligne `Co-Authored-By`, ni ligne `Claude-Session`,
@@ -254,6 +276,10 @@ mvn spring-boot:run -Dspring-boot.run.profiles=ask "-Dspring-boot.run.arguments=
 :: expériences étape 3b (tables PGVector par index)
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D,D1,D2,D3,D1-div"
 mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arguments=--experiments=D1-div,D1-div-rr,D1-div-rs,E-div,E-div-rr,E-div-rs"
+
+:: évaluation des réponses (étape 7) : estimation seule, puis lancement (Groq : demander l'accord avant)
+mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers
+mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers "-Dspring-boot.run.arguments=--execute"
 
 :: sans Docker : index JSON en mémoire (sans recherche hybride)
 set ASSISTANT_STORE=memory

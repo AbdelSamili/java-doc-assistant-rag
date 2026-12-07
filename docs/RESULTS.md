@@ -594,3 +594,101 @@ comparaison `GROQ_REASONING_EFFORT=low` / `medium`) n'ont pas été reportées i
 
 Pistes : extraire les encadrés Q/R comme passages séparés ; mesurer `low` contre `medium` sur plusieurs
 questions avant de changer le réglage par défaut (`low`).
+
+# Étape 7 : évaluation de bout en bout des réponses (2026-12-07)
+
+Objectif : mesurer les réponses de la chaîne complète (recherche + LLM), pas seulement la recherche.
+Commande : profil `evaluate-answers` (estimation du coût sans appel au LLM par défaut, `--execute` pour lancer),
+code dans `evaluation/answers/`. Résultats détaillés hors dépôt dans `data/eval/answers-<date>-<modèle>/`.
+
+## Jeu d'évaluation élargi
+
+`eval/questions.json` passe de 7 à **26 pièges** (71 questions) : 19 nouveaux, répartis en hors sujet (3 :
+expresso, CSS, Coupe du monde), frameworks (9 : Spring `@Transactional`, Spring Security JWT, Hibernate N+1,
+Kotlin data class contre record, coroutines Kotlin, Mockito, Lombok `@Builder`, Gradle multi-projet,
+Quarkus/GraalVM), Java hors corpus (4 : record patterns, JShell, réglage de G1, API Foreign Function & Memory)
+et questions ambiguës (3 : « Which one is better? », « How do I fix this error? », « What does this code do? »).
+L'absence de chaque sujet du corpus a été vérifiée dans `chunks.jsonl`. Certains pièges partagent volontairement
+le vocabulaire du corpus : « espresso » (Starbuzz Coffee, Head First Design Patterns), « builder » (Lombok contre
+Item 2), « record » (Kotlin).
+
+Statuts acceptés (champ `acceptedStatuses`) : REFUSED pour un piège, REFUSED ou PARTIAL pour une question Java
+hors corpus (une réponse partielle honnête est acceptée, comptée à part), ANSWERED ou PARTIAL pour une vraie
+question.
+
+## Le seuil de refus sur 26 pièges
+
+Réglage D1-div-rs relancé (profil `experiment`, sans LLM) :
+
+| Score | Plus faible vraie question | Piège le plus fort | Marge | Seuil sans piège : vraies questions perdues | Pièges acceptés au seuil −1,0 |
+|---|---|---|---|---|---|
+| cosinus | 0,416 | 0,604 (off-14 Kotlin) | −0,19 | 0,618 : 11 | – |
+| reranker | −6,21 (para-03) | **2,04** (off-25 « How do I fix this error? ») | −8,25 | 2,35 : 4 | 4 (off-25, off-18, off-26, off-14) |
+
+**Le seuil −1,0 ne sépare plus les deux groupes.** Sur 7 pièges, la marge était de 4,5 logits ; avec 26, les
+deux distributions se chevauchent :
+- les questions **ambiguës** sont le cas le plus difficile : « How do I fix this error? » obtient 2,04 sur la section
+  « Runtime Problems » de dev.java, qui parle bien d'erreurs. Le cross-encoder juge la pertinence du passage, pas
+  le fait que la question manque de contexte ;
+- les **frameworks proches de Java** passent juste au-dessus : Gradle multi-projet (0,59, sur « Creating a new
+  project » d'IntelliJ et l'heuristique E1 de Clean Code), Kotlin data class contre record (−0,9) ;
+- côté vraies questions, **sg-03** (limite de colonnes du style guide) a la bonne réponse au rang 1 mais un logit de
+  −1,35 : elle est refusée à tort par le réglage par défaut (le contrôle de l'ingestion v5 ne regardait que les
+  pièges).
+
+Dans l'application (k = 5, chaîne de `AnswerService`), seuls **off-14 et off-26** atteignent le LLM ; off-25 et
+off-18 sont refusés. L'écart avec le profil `experiment` (qui recherche 10 passages et note les 5 premiers)
+n'est pas encore expliqué ; c'est la chaîne de l'application qui compte pour l'évaluation.
+Le seuil n'est pas modifié : 2,35 éliminerait tous les pièges mais refuserait 4 vraies questions, dont 2 dont la
+réponse est trouvée. Le second filet est le modèle : le prompt lui demande REFUSED si les passages ne couvrent pas
+la question. Le run réel mesure s'il le fait.
+
+## Vérifications automatiques
+
+Pour chaque réponse (`AnswerEvaluator`) :
+- **statut** dans `acceptedStatuses` ; refus attribué à la recherche (aucun passage, aucun appel au LLM) ou au modèle ;
+- **5 blocs** non vides pour une réponse ANSWERED : `explanation`, `bestPractice`, `codeExample`, `pitfalls`,
+  `citations` ;
+- **citations** : aucune référence [n] retirée par `CitationValidator` (une référence hors des passages fournis
+  est une source inventée), chaque numéro cité désigne un passage fourni ;
+- **source attendue** (même règle que l'étape 3, `AnswerMatcher`) dans les passages fournis, puis dans les passages
+  cités : cela sépare l'échec de la recherche de l'échec de citation ;
+- **compilation** de l'exemple (`JavaSnippetCompiler`, `javax.tools`, `--release 21`, en mémoire) : tel quel s'il
+  déclare un type, sinon dans le corps d'une classe, sinon dans une méthode ; imports courants ajoutés,
+  `public` retiré des types de premier niveau. Échecs classés d'après le code javac : syntaxe, symbole introuvable,
+  autre.
+
+## Résultats avec le client mock (chaîne vérifiée, qualité non mesurée)
+
+Le mock ne lit pas la question : il cite tous les passages et renvoie toujours le même petit `record`. Ces chiffres
+valident l'outillage et la recherche, pas la génération.
+
+| Mesure | Résultat |
+|---|---|
+| Vraies questions au statut attendu | 42/45 (93 %) |
+| Faux refus (tous par la recherche) | 3/45 : sg-03, para-03, para-05 |
+| Source attendue dans les passages fournis / citée | 42/42 / 42/42 |
+| Citations valides | 42/42 |
+| ANSWERED avec les 5 blocs | 26/42 (le mock laisse `bestPractice` vide sans passage-recommandation) |
+| Code qui compile | 42/42 |
+| Pièges refusés sans appel au LLM | 24/26 (92 %) |
+| Pièges qui atteignent le LLM | 2/26 : off-14 (Kotlin), off-26 (« What does this code do? ») |
+| Appels au LLM | 44 |
+
+## Évaluation réelle (Groq) : en attente d'accord
+
+Estimation (profil `evaluate-answers` sans `--execute`, prompts réels construits sur les passages retenus,
+4 caractères par token) : **44 appels** (42 vraies questions + 2 pièges), **≈ 90 800 tokens d'entrée**
+(≈ 2 060 par appel), ≈ 52 800 tokens de sortie typiques (1 200 par appel, raisonnement `low` compris ; au plus
+2 048 par appel, soit 90 100), soit **≈ 145 000 tokens** (≈ 181 000 au pire). Pause de 30 s entre deux appels :
+environ 26 minutes, ≈ 6 600 tokens par minute. La grille manuelle (`docs/eval-grid.md`) sera générée par ce run.
+
+## Limites
+
+- Un seul jeu, écrit par une seule personne ; les pièges ont été ajoutés après avoir vu les échecs de 3b pour
+  certains thèmes (Hibernate, Spring).
+- Tokens estimés à 4 caractères par token : approximation à ±20 % pour un texte anglais avec du code.
+- Un exemple qui reprend une classe des passages sans la recopier échoue en « symbole introuvable » alors qu'il
+  est correct dans son contexte : le taux de compilation est une borne basse.
+- « Source attendue citée » ne dit rien de la fidélité de ce que la réponse en tire : c'est l'objet de la grille
+  manuelle.

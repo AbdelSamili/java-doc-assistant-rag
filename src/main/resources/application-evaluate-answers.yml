@@ -1,0 +1,18 @@
+# Profil d'évaluation des réponses (étape 7) : sans serveur web.
+# Sans option : estimation du coût seulement (aucun appel au LLM). --execute : appels réels, cache activé,
+# pause entre deux appels (EVAL_ANSWERS_PAUSE, défaut 30 s). --questions=jbg-01,off-08 : quelques questions.
+# Résultats : data/eval/answers-<date>-<modèle>/ (report.md, results.json, answers.md, eval-grid.md).
+spring:
+  main:
+    web-application-type: none
+    banner-mode: off
+
+logging:
+  level:
+    org.apache.pdfbox: error
+    org.apache.fontbox: error
+
+assistant:
+  generation:
+    cache:
+      enabled: true                       # une relance après un quota épuisé reprend sans refaire les appels
