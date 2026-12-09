@@ -301,6 +301,26 @@ Piège d'environnement : dans l'outil Bash, les heredocs (y compris `python - <<
   séquence de 8 mots d'un livre dans les fichiers versionnés hors titres d'Items et de chapitres ; « Claude » n'apparaît
   dans les messages de commit que comme nom du fichier `CLAUDE.md`.
 
+## Évaluation RAGAS (complément de l'étape 7, 2026-12-09)
+
+- Export Java : `evaluate-answers --export-ragas=<run1>,<run2>` (`RagasExporter`, `AnswersMarkdownReader`, dernier run
+  prioritaire), sans LLM : relit `answers.md` + `results.json`, **recalcule les passages** (non enregistrés par les runs)
+  et les vérifie (`[n] citation` = passage n recalculé, ids = `AnswerCache.entries()` v2) → `data/eval/ragas/dataset.jsonl`
+  (45/45 conformes). Ids : `exp-i` = réponse attendue i (`AnswerMatcher`), sinon id du chunk. À lancer avec
+  `LLM_PROVIDER=mock` (pas de client Groq) et pgvector.
+- Outil `eval/ragas/` (Python 3.11, `.venv` non versionné, `requirements.txt` figé : ragas 0.4.4, torch 2.15 CPU,
+  sentence-transformers 6.3 ; Smart App Control ne bloque rien). `run_ragas.py ids|estimate|judge --yes
+  [--context-precision]`. Métriques 0.4.4 : `IDBasedContextPrecision/Recall` (`ragas.metrics`, sans LLM ; précision avec
+  un id par passage, car ragas compare des ensembles), `Faithfulness`, `AnswerRelevancy` (ex-ResponseRelevancy,
+  strictness 1, MiniLM local), `ContextPrecisionWithoutReference` (désactivée par défaut : ≈ 155 000 tokens, quota
+  `gpt-oss-20b` = 200 000/jour). Juge Groq `openai/gpt-oss-20b`, `temperature 0`, `reasoning_effort low` imposés par
+  `groq_transport.py` (cache disque par SHA-256 de la requête, un appel à la fois, 8 000 tokens/min, arrêt au premier 429).
+  tiktoken ne télécharge pas son encodage : tokens = caractères / 4.
+- Juge lancé par Claude avec l'accord explicite de l'utilisateur (exception ponctuelle, Claude ne lit pas `.env`).
+  Run du 2026-12-09 : 45 appels, ≈ 97 700 tokens, aucun 429. Faithfulness 0,72, AnswerRelevancy 0,75 (15 questions),
+  ID précision 0,62 / rappel 0,934 (43 avec passages). 41/70 affirmations non soutenues décrivent l'exemple de code
+  (doublures du prompt v3). Détail dans `docs/RESULTS.md`.
+
 ## Conventions
 
 - **Commits** : aucune mention de Claude, ni ligne `Co-Authored-By`, ni ligne `Claude-Session`,
@@ -346,6 +366,11 @@ mvn spring-boot:run -Dspring-boot.run.profiles=experiment "-Dspring-boot.run.arg
 :: évaluation des réponses (étape 7) : estimation seule, puis lancement (Groq : demander l'accord avant)
 mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers
 mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers "-Dspring-boot.run.arguments=--execute"
+
+:: RAGAS (eval\ragas\README.md) : export sans LLM, puis métriques ; judge appelle Groq (accord requis)
+set LLM_PROVIDER=mock
+mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers "-Dspring-boot.run.arguments=--export-ragas=answers-20261207-020548-openai_gpt-oss-120b,answers-20261207-200257-openai_gpt-oss-120b"
+eval\ragas\.venv\Scripts\python eval\ragas\run_ragas.py estimate
 
 :: sans Docker : index JSON en mémoire (sans recherche hybride)
 set ASSISTANT_STORE=memory

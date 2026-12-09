@@ -179,6 +179,7 @@ Réponses de bout en bout (étape 7, Groq `openai/gpt-oss-120b`, 45 questions et
 | Code qui compile (`javac --release 21`) | 23/38 | 40/42 |
 | Réponses ANSWERED avec un bloc vide | 4 | 0 |
 | Pièges au statut accepté | 24/26 | 25/26 |
+| RAGAS (outil `eval/ragas/`) : précision / rappel ID des passages, sans LLM (45) ; Faithfulness / AnswerRelevancy, juge `gpt-oss-20b` (15) | | 0,62 / 0,93 ; **0,72** / 0,75 |
 
 Détail, expériences ratées et analyse des échecs : [docs/RESULTS.md](docs/RESULTS.md) ; grille d'évaluation
 manuelle : [docs/eval-grid.md](docs/eval-grid.md).

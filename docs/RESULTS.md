@@ -889,3 +889,98 @@ répétition côté client (non fait).
 - `CompletenessCheck` vérifie qu'un bloc n'est pas vide, pas qu'il est utile : la grille manuelle reste nécessaire.
 - « Source attendue citée » ne dit rien de la fidélité de ce que la réponse en tire : c'est l'objet de la grille
   manuelle.
+
+## Évaluation RAGAS (complément de l'étape 7, 2026-12-09)
+
+Outil Python séparé (`eval/ragas/`, ragas 0.4.4), appliqué aux réponses **déjà générées** de l'étape 7, état final
+(prompt v3 pour les 20 vraies questions relancées, v2 pour les 25 autres). L'application Java ne change pas. Seul
+ajout : l'option `--export-ragas` du profil `evaluate-answers`, sans appel au LLM. Passages et réponses restent dans
+`data/eval/ragas/` (non versionné) ; seuls les scores agrégés sont ici.
+
+**Passages.** Les runs n'enregistrent pas les passages fournis au LLM. L'export les recalcule par la recherche
+(même index v5, même pipeline) et les vérifie : chaque `[n] citation` du run doit désigner le passage n recalculé,
+et les identifiants doivent égaler ceux du cache des réponses v2. Résultat : **45/45 conformes**.
+
+### Sans LLM : 45 questions
+
+| Métrique (ragas 0.4.4) | Score | Définition retenue |
+|---|---|---|
+| `IDBasedContextPrecision` | **0,62** (43 questions avec passages) | part des passages fournis qui recoupent une réponse attendue (`AnswerMatcher`) |
+| `IDBasedContextRecall` | **0,934** (43) ; 0,893 sur 45 (refus = 0) | part des réponses attendues recoupées par au moins un passage |
+
+Au moins une réponse attendue est trouvée pour 43/45 questions (96 %), comme le Hit@5 de l'étape 3 : les deux
+mesures concordent. Le rappel est plus strict que Hit@5, car il exige toutes les références attendues (jbg-01 attend
+`while` **et** `do-while`). Par source (précision / rappel) : jbg 0,75 / 0,94, hfdp 0,76 / 0,88, ej 0,50 / 0,96,
+cc 0,64 / 0,93, sg 0,37 / 1,00, dj 0,68 / 0,87, reformulations 0,53 / 0,60. La précision basse du style guide
+reflète un choix de conception : une règle par chunk, donc 5 passages pour une question qui en vise une ou deux.
+Le reste est surtout du voisinage utile (règles voisines, autres livres). La précision ID est plus sévère qu'un juge,
+puisqu'un passage pertinent mais non listé dans `eval/questions.json` compte comme faux.
+
+### Avec juge LLM : 15 questions
+
+Juge : Groq `openai/gpt-oss-20b`, différent du générateur `gpt-oss-120b`, `temperature=0`, `reasoning_effort=low`,
+un appel à la fois, 8 000 tokens/min au plus, cache disque. L'échantillon est stratifié (graine 7) : jbg-02, jbg-06,
+hfdp-04, hfdp-06, ej-01, ej-08, cc-01, cc-06, sg-01, sg-03, dj-02, dj-05, et trois reformulations (para-01, para-02,
+para-04). Coût réel : 45 appels, 74 910 tokens d'entrée, 22 788 de sortie (estimation : 111 661 au total), aucun 429.
+Deux appels coupés par une perte de connexion ont été rejoués à la relance ; tout le reste est venu du cache.
+
+| Métrique (ragas 0.4.4, `ragas.metrics.collections`) | Moyenne (15) |
+|---|---|
+| `Faithfulness` | **0,72** (163 affirmations soutenues sur 233) |
+| `AnswerRelevancy` (ex-`ResponseRelevancy`, embeddings all-MiniLM-L6-v2 locaux) | **0,75** |
+| `ContextPrecisionWithoutReference` (ex-`LLMContextPrecisionWithoutReference`) | non lancée (voir plus bas) |
+
+**ContextPrecisionWithoutReference désactivée** (option `--context-precision` gardée dans le code) : elle fait un
+appel par passage, avec la réponse entière à chaque fois. Cela fait 67 appels et ≈ 155 000 tokens pour 15 questions,
+soit 268 000 au total avec les deux autres, plus que le quota gratuit de `gpt-oss-20b` (200 000 tokens par jour). Elle
+n'apporterait qu'une mesure de la qualité de la recherche, qui est déjà mesurée sans LLM (Hit@1 91 %, MRR 0,930,
+précision et rappel ID ci-dessus), sur les 45 questions et sans biais de juge.
+
+**Les 3 réponses les moins fidèles :**
+
+| Question | Faithfulness | Explication |
+|---|---|---|
+| cc-06 (SRP pour une classe) | 0,40 (6/15) | 5 affirmations décrivent l'exemple `OrderProcessor` inventé ; les erreurs à éviter ajoutent des conseils absents des passages (sur-découpage, testabilité). |
+| para-01 (constructeur à 8 paramètres) | 0,50 (6/12) | la classe `Person` de l'exemple et deux pièges (constructeur public conservé, Builder modifié après `build()`) ne viennent pas des passages. |
+| cc-01 (noms révélateurs d'intention) | 0,52 (11/21) | 7 affirmations commentent les noms de l'exemple (`processPendingOrders`...), et le juge ne peut pas les rattacher aux passages. |
+
+Viennent ensuite sg-01 (0,53), qui ajoute des raisons (couplage, conflits de noms) et une prétendue contradiction
+entre Clean Code et le style guide que les passages n'énoncent pas, puis hfdp-04 (0,53), dont l'exemple Decorator
+est décrit sans appui.
+
+**Lecture.**
+
+- **Code de l'exemple.** 41 des 70 affirmations non soutenues décrivent l'exemple de code (repérage heuristique : nom
+  de classe, `méthode()`, « example »). C'est attendu : le prompt v3 demande un code autonome, avec des doublures des
+  classes que les passages ne montrent pas, et ces doublures ne peuvent pas venir des passages. Sans ces affirmations,
+  la fidélité monte à ≈ 0,85. C'est un ordre de grandeur, pas une métrique RAGAS. L'effet se voit aussi par version :
+  les 7 réponses v3 de l'échantillon sont à 0,62 contre 0,81 pour les 8 réponses v2. Mais les questions relancées
+  étaient aussi les plus difficiles, donc l'écart n'est pas une preuve.
+- **Vrais écarts.** Les 29 autres affirmations sont des ajouts de connaissance générale, surtout dans « erreurs à
+  éviter » et « bonne pratique » (sg-01, cc-06, para-01). La règle « Use ONLY the information in the passages » n'est
+  donc pas toujours suivie. Une piste, non faite : vérifier dans le prompt que chaque piège porte une référence [n].
+- **AnswerRelevancy.** Elle est basse sur les reformulations (para-02 0,29, para-04 0,50) et sur cc-01 (0,45). La
+  question que le juge reconstruit à partir de la réponse reprend le vocabulaire des livres (« Builder », « telescoping
+  constructor ») alors que l'utilisateur a écrit avec ses propres mots. MiniLM rapproche mal les deux. Cela mesure
+  l'écart de vocabulaire autant que la pertinence.
+
+**Comparaison avec les vérifications de l'étape 7.**
+
+| Contrôle de l'étape 7 (réponses ANSWERED/PARTIAL) | Résultat | Ce que RAGAS ajoute |
+|---|---|---|
+| Citations valides (aucun [n] hors des passages) | 42/42 | Un numéro valide ne prouve pas l'appui : 30 % des affirmations ne sont pas soutenues par les passages. |
+| Source attendue citée | 42/42 | Concorde avec le rappel ID (0,934) : la bonne source est fournie et citée. Faithfulness montre ce que la réponse en tire, en partie. |
+| Code qui compile | 40/42 | Le code compile parce qu'il est autonome, et c'est justement ce qui fait baisser Faithfulness. Les deux objectifs se contredisent en partie. |
+| Grille manuelle (`docs/eval-grid.md`) | à remplir | Les « erreurs à éviter » non sourcées sont le point à contrôler en priorité. |
+
+**Limites.**
+
+- Le juge est un LLM (gpt-oss-20b, plus petit que le générateur). Il ignore le code comme source d'exemple et refuse
+  parfois des affirmations soutenues. Exemple : il juge non soutenue la définition de l'OCP par hfdp-04, alors que le passage [1]
+  contient les deux expressions « open for extension » et « closed for modification ». Le score est une
+  indication, pas une vérité.
+- 15 questions seulement, soit 1 ou 2 par source : un écart de 0,1 entre sources n'est pas significatif.
+- Un seul passage du juge à température 0 : aucune mesure de variance. `AnswerRelevancy` utilise `strictness=1`, car
+  à température 0 les questions générées seraient identiques.
+- Les passages sont recalculés, pas relus : la conformité tient à 45/45 vérifications de citations et d'identifiants,
+  sur un index inchangé depuis le run.

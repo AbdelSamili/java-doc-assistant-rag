@@ -24,3 +24,8 @@ data/index/*.json
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Outil RAGAS (Python) : environnement virtuel local
+eval/ragas/.venv/
+__pycache__/
+*.pyc

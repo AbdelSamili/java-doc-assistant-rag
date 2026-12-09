@@ -76,6 +76,21 @@ public final class AnswerCache {
         }
     }
 
+    /** Toutes les entrées lisibles, quelle que soit la version du prompt (export RAGAS : passages d'anciennes réponses). */
+    public List<Entry> entries() {
+        if (!Files.isDirectory(directory)) {
+            return List.of();
+        }
+        try (var files = Files.list(directory)) {
+            return files.filter(f -> f.getFileName().toString().endsWith(".json"))
+                    .map(f -> find(f.getFileName().toString().replaceFirst("\\.json$", "")))
+                    .flatMap(Optional::stream)
+                    .toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Lecture du cache impossible : " + directory, e);
+        }
+    }
+
     public void put(String key, String question, String model, List<String> passageIds, StructuredAnswer answer,
             int removedCitations) {
         var entry = new Entry(question, model, List.copyOf(passageIds), Instant.now().toString(), answer,

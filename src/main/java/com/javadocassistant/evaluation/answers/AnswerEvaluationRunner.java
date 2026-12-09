@@ -30,6 +30,8 @@ import org.springframework.stereotype.Component;
  * <p>Sans option : estimation du coût seulement (recherche et prompts, <b>aucun appel au LLM</b>).
  * {@code --execute} pose les questions au LLM configuré ({@code LLM_PROVIDER}), avec le cache et une pause entre
  * deux appels réels. {@code --questions=jbg-01,off-08} limite le run à quelques questions.
+ * {@code --export-ragas=<run1>,<run2>} exporte les réponses de runs déjà faits ({@code data/eval/<run>/}, le dernier
+ * l'emporte) pour l'outil RAGAS ({@code eval/ragas/}) : recherche seule, <b>aucun appel au LLM</b>.
  *
  * <pre>
  * mvn spring-boot:run -Dspring-boot.run.profiles=evaluate-answers
@@ -42,6 +44,7 @@ class AnswerEvaluationRunner implements ApplicationRunner {
 
     static final String EXECUTE = "execute";
     static final String QUESTIONS = "questions";
+    static final String EXPORT_RAGAS = "export-ragas";
 
     private static final Logger log = LoggerFactory.getLogger(AnswerEvaluationRunner.class);
     private static final DateTimeFormatter RUN_NAME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
@@ -62,6 +65,10 @@ class AnswerEvaluationRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) throws IOException {
         var dataset = EvalDataset.load(Path.of(properties.evaluation().dataset()));
+        if (args.containsOption(EXPORT_RAGAS)) {
+            exportRagas(dataset.questions(), args.getOptionValues(EXPORT_RAGAS));
+            return;
+        }
         var questions = select(dataset.questions(), args);
         var settings = properties.evaluation().answers();
         var generation = properties.generation();
@@ -89,6 +96,25 @@ class AnswerEvaluationRunner implements ApplicationRunner {
         System.out.println(new AnswerReportWriter().report(llm.model(), run, AnswerMetrics.of(run.checks()))
                 .lines().takeWhile(line -> !line.startsWith("## Par question")).collect(Collectors.joining("\n")));
         System.out.println("Résultats : " + directory.toAbsolutePath());
+    }
+
+    private void exportRagas(List<EvalQuestion> questions, List<String> values) throws IOException {
+        var outputDir = Path.of(properties.evaluation().outputDir());
+        var runs = values.stream().flatMap(v -> Arrays.stream(v.split(","))).map(String::strip)
+                .filter(run -> !run.isEmpty()).map(outputDir::resolve).toList();
+        if (runs.isEmpty()) {
+            throw new IllegalArgumentException("--export-ragas : donner au moins un dossier de run de " + outputDir);
+        }
+        var cache = new AnswerCache(Path.of(properties.generation().cache().dir()));
+        var exporter = new RagasExporter(pipeline::search, properties.generation().passages(), cache.entries());
+        var lines = exporter.export(questions, runs);
+        var file = outputDir.resolve("ragas").resolve(RagasExporter.OUTPUT_FILE);
+        exporter.write(file, lines);
+        long verified = lines.stream().filter(RagasExporter.Line::passagesVerified).count();
+        lines.stream().filter(line -> !line.passagesVerified()).forEach(line ->
+                System.out.println("Passages non vérifiés " + line.id() + " : " + line.verificationIssues()));
+        System.out.println("Export RAGAS : " + lines.size() + " questions, passages vérifiés " + verified + "/"
+                + lines.size() + ", aucun appel au LLM : " + file.toAbsolutePath());
     }
 
     private void writeGrid(AnswerEvaluation.Run run, Path directory, AssistantProperties.Answers settings,

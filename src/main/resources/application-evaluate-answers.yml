@@ -2,6 +2,7 @@
 # Sans option : estimation du coût seulement (aucun appel au LLM). --execute : appels réels, cache activé,
 # pause entre deux appels (EVAL_ANSWERS_PAUSE, défaut 30 s). --questions=jbg-01,off-08 : quelques questions.
 # EVAL_ANSWERS_CACHE=false : cache désactivé (relance ciblée après un changement de prompt).
+# --export-ragas=<run1>,<run2> : export des réponses déjà générées pour eval/ragas/ (recherche seule, aucun appel au LLM).
 # Résultats : data/eval/answers-<date>-<modèle>/ (report.md, results.json, answers.md, eval-grid.md).
 spring:
   main:
