@@ -25,6 +25,9 @@ explique le concept, donne la bonne pratique recommandée par les sources, un ex
 
 ## Architecture
 
+![Architecture RAG de JavaDocAssistant](docs/architecture/rag-architecture.png)
+
+
 ```mermaid
 flowchart LR
     subgraph Ingestion["Ingestion (profil ingest, à la demande)"]
